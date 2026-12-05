@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>FreeBrush</title>
+    <link rel="stylesheet" href="../shared/theme.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <div class="dragbar"></div>
+
+    <aside class="sidebar">
+      <div class="brand">
+        <span id="logo"></span>
+        <span class="wordmark">FreeBrush</span>
+      </div>
+      <nav class="nav" id="nav">
+        <button data-section="general" class="active"><span data-icon="logo"></span><span>Général</span></button>
+        <button data-section="drawing"><span data-icon="palette"></span><span>Dessin</span></button>
+        <button data-section="keys"><span data-icon="keyboard"></span><span>Raccourcis</span></button>
+        <button data-section="about"><span data-icon="info"></span><span>À propos</span></button>
+      </nav>
+    </aside>
+
+    <main class="content">
+      <!-- Général -->
+      <section id="general" class="active">
+        <h1>Général</h1>
+
+        <div class="group-title">Mode dessin</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Raccourci d’activation</div>
+              <div class="desc">
+                Une combinaison globale qui ne fait rien par défaut. Elle active et désactive le mode dessin depuis
+                n’importe quelle app.
+              </div>
+            </div>
+            <button class="kbd-btn" id="shortcut" title="Cliquer pour changer"></button>
+          </div>
+          <div class="row error-row" id="shortcut-error" hidden></div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Essayer maintenant</div>
+              <div class="desc">Ouvre le mode dessin sur l’écran actuel. <kbd>Échap</kbd> pour en sortir.</div>
+            </div>
+            <button class="btn primary" id="try">Dessiner</button>
+          </div>
+        </div>
+
+        <div class="group-title">Apparence</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Thème</div>
+              <div class="desc">Les couleurs de Handy, en clair ou en sombre.</div>
+            </div>
+            <div class="segmented" data-setting="theme">
+              <button data-value="system">Système</button>
+              <button data-value="light">Clair</button>
+              <button data-value="dark">Sombre</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-title">Terminal</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Commande <code>free-brush</code></div>
+              <div class="desc">
+                Lance FreeBrush depuis n’importe quel terminal. Si l’app tourne déjà, elle ouvre cette fenêtre.
+              </div>
+            </div>
+          </div>
+          <div class="row code-row">
+            <code>free-brush</code><span>lancer l’app</span>
+            <code>free-brush draw</code><span>basculer le mode dessin</span>
+            <code>free-brush clear</code><span>effacer les dessins</span>
+            <code>free-brush quit</code><span>quitter</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dessin -->
+      <section id="drawing">
+        <h1>Dessin</h1>
+
+        <div class="group-title">Pinceau</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Couleur</div>
+              <div class="desc">Couleur utilisée à l’ouverture du mode dessin.</div>
+            </div>
+            <div class="swatches" id="swatches"></div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Épaisseur</div>
+              <div class="desc"><span id="size-value"></span> px</div>
+            </div>
+            <input type="range" id="size" min="1" max="40" step="1" />
+          </div>
+        </div>
+
+        <div class="group-title">Comportement</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Garder les dessins en sortant</div>
+              <div class="desc">
+                Les traits restent affichés après <kbd>Échap</kbd> et les clics passent au travers. Sinon, tout est
+                effacé.
+              </div>
+            </div>
+            <label class="switch"><input type="checkbox" data-setting="keepDrawings" /><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Afficher l’aide en entrant</div>
+              <div class="desc">Une petite pastille rappelle les raccourcis pendant 3 secondes.</div>
+            </div>
+            <label class="switch"><input type="checkbox" data-setting="showHints" /><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Position de la barre d’outils</div>
+            </div>
+            <div class="segmented" data-setting="toolbarPosition">
+              <button data-value="bottom">En bas</button>
+              <button data-value="top">En haut</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Raccourcis -->
+      <section id="keys">
+        <h1>Raccourcis</h1>
+        <div class="group-title">Pendant le mode dessin</div>
+        <div class="card keys" id="keys-list"></div>
+      </section>
+
+      <!-- À propos -->
+      <section id="about">
+        <h1>À propos</h1>
+        <div class="card about">
+          <div class="about-hero">
+            <span id="about-logo"></span>
+            <div>
+              <div class="wordmark big">FreeBrush</div>
+              <div class="desc" id="version"></div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="desc">
+                Dessine, surligne et annote par-dessus n’importe quelle fenêtre. FreeBrush vit dans la barre de menus :
+                fermer cette fenêtre ne quitte pas l’app.
+              </div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Réglages enregistrés dans</div>
+              <div class="desc mono" id="settings-path"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="../shared/icons.js"></script>
+    <script src="settings.js"></script>
+  </body>
+</html>

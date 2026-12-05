@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>FreeBrush — overlay</title>
+    <link rel="stylesheet" href="../shared/theme.css" />
+    <link rel="stylesheet" href="overlay.css" />
+  </head>
+  <body>
+    <canvas id="base"></canvas>
+    <canvas id="live"></canvas>
+    <div id="frame"></div>
+    <div id="cursor"></div>
+
+    <div class="ov-stage" id="stage">
+      <div class="ov-column">
+        <div class="chip" id="hint"></div>
+        <div class="chip" id="toast"></div>
+        <div class="scard" id="bar">
+          <div class="group" id="tools"></div>
+          <span class="sep"></span>
+          <div class="group" id="colors"></div>
+          <span class="sep"></span>
+          <div class="group" id="sizes"></div>
+          <span class="sep"></span>
+          <div class="group" id="actions"></div>
+          <button class="sx" id="close" title="Quitter le mode dessin (Échap)"></button>
+        </div>
+      </div>
+    </div>
+
+    <script src="../shared/icons.js"></script>
+    <script src="overlay.js"></script>
+  </body>
+</html>

@@ -1,0 +1,273 @@
+/* Overlay plein écran. La barre reprend la "pilule" d'enregistrement de Handy :
+   surface plate, bord fin, rayon 24px, apparition "pop" 460ms. */
+:root {
+  --s-surface: color-mix(in srgb, var(--color-background) 98%, transparent);
+  --s-accent: var(--color-logo-primary);
+  --s-muted: var(--color-ink-2);
+  --s-faint: var(--color-ink-3);
+  --s-border: var(--color-line);
+  --s-hair: var(--color-wash);
+  --s-accent-soft: color-mix(in srgb, var(--color-logo-primary) 22%, transparent);
+}
+
+html,
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Un voile quasi invisible : sur macOS un pixel 100% transparent laisse passer le clic. */
+body.drawing {
+  background: rgba(0, 0, 0, 0.012);
+  cursor: none;
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+}
+
+#live {
+  touch-action: none;
+}
+
+/* Liseré rose qui signale que le mode dessin est actif. */
+#frame {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--color-logo-primary) 85%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--color-logo-primary) 30%, transparent);
+}
+body.drawing #frame {
+  opacity: 1;
+}
+
+/* Curseur : un anneau à la taille et la couleur du pinceau. */
+#cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--cursor-color, #da5893);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.85),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  transform: translate(-100px, -100px);
+  display: none;
+}
+body.drawing #cursor.visible {
+  display: block;
+}
+#cursor.eraser {
+  border-color: var(--color-ink-2);
+  background: rgba(255, 255, 255, 0.25);
+}
+#cursor.highlighter {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--cursor-color) 35%, transparent);
+}
+
+/* ---------------- Scène & pilule ---------------- */
+.ov-stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 0 24px calc(var(--inset-bottom, 0px) + 20px);
+  pointer-events: none;
+}
+.ov-stage.top {
+  align-items: flex-start;
+  padding: calc(var(--inset-top, 0px) + 20px) 24px 0;
+}
+
+.ov-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.ov-stage.top .ov-column {
+  flex-direction: column-reverse;
+}
+
+.scard {
+  pointer-events: auto;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 8px 0 10px;
+  border-radius: 24px;
+  background: var(--s-surface);
+  border: 1px solid var(--s-border);
+  color: var(--color-text);
+  cursor: default;
+}
+body.drawing .scard {
+  display: flex;
+  animation: scard-pop 460ms var(--ease-pop);
+}
+@keyframes scard-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sep {
+  width: 1px;
+  height: 20px;
+  background: var(--s-border);
+  margin: 0 4px;
+}
+
+.tbtn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--s-muted);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.tbtn:hover {
+  background: var(--s-hair);
+  color: var(--color-text);
+}
+.tbtn.active {
+  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  color: var(--color-logo-stroke);
+}
+.tbtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.swatch i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  transition: transform 160ms var(--ease-pop);
+}
+.swatch:hover i {
+  transform: scale(1.12);
+}
+.swatch.active {
+  box-shadow: 0 0 0 2px var(--s-accent);
+}
+
+.size {
+  width: 28px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+}
+.size:hover {
+  background: var(--s-hair);
+}
+.size i {
+  border-radius: 50%;
+  background: var(--s-muted);
+}
+.size.active i {
+  background: var(--s-accent);
+}
+
+/* Bouton fermer : cercle 22px comme le "cancel" de Handy. */
+.sx {
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--s-hair);
+  color: var(--s-muted);
+  cursor: pointer;
+}
+.sx:hover {
+  color: var(--color-text);
+}
+.sx svg.icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.5;
+}
+
+/* Petites puces d'info (aide, épaisseur). */
+.chip {
+  pointer-events: none;
+  font-size: var(--text-label);
+  line-height: 16px;
+  color: var(--s-faint);
+  background: var(--s-surface);
+  border: 1px solid var(--s-border);
+  border-radius: 999px;
+  padding: 5px 12px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 200ms ease-out,
+    transform 200ms ease-out;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chip.show {
+  opacity: 1;
+  transform: none;
+}
+.chip kbd {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--s-muted);
+}
+#toast:not(.show) {
+  position: absolute;
+}
+#hint:not(.show) {
+  position: absolute;
+}

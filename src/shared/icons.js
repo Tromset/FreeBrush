@@ -1,0 +1,35 @@
+// Icônes au trait (style Lucide, comme dans Handy).
+window.FB_ICONS = (() => {
+  const svg = (body) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  return {
+    pen: svg('<path d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'),
+    highlighter: svg('<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'),
+    arrow: svg('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
+    rect: svg('<rect x="3" y="3" width="18" height="18" rx="2"/>'),
+    ellipse: svg('<circle cx="12" cy="12" r="9.5"/>'),
+    eraser: svg('<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>'),
+    undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+    redo: svg('<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),
+    trash: svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
+    x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+    keyboard: svg('<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/><path d="M7 16h10"/>'),
+    palette: svg('<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>'),
+    info: svg('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'),
+    terminal: svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
+  };
+})();
+
+// Logo : pinceau rose au contour prune, même géométrie que l'icône de l'app.
+window.FB_LOGO = (size = 28) => `
+<svg width="${size}" height="${size}" viewBox="8 8 48 48" aria-hidden="true" class="logo">
+  <g stroke-linecap="round" fill="none">
+    <path d="M44 14 30 28" stroke="var(--color-logo-stroke)" stroke-width="12.6"/>
+    <circle cx="24" cy="36" r="9.8" fill="var(--color-logo-stroke)"/>
+    <path d="M24 36 17 45" stroke="var(--color-logo-stroke)" stroke-width="7.6"/>
+    <path d="M14 51 31 48.5" stroke="var(--color-logo-stroke)" stroke-width="8.4"/>
+    <path d="M44 14 30 28" stroke="var(--color-logo-primary)" stroke-width="9"/>
+    <circle cx="24" cy="36" r="8" fill="var(--color-logo-primary)"/>
+    <path d="M24 36 17 45" stroke="var(--color-logo-primary)" stroke-width="4"/>
+    <path d="M14 51 31 48.5" stroke="var(--color-logo-primary)" stroke-width="4.8"/>
+  </g>
+</svg>`;

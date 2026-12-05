@@ -1,0 +1,22 @@
+{
+  "name": "free-brush",
+  "productName": "FreeBrush",
+  "version": "1.0.0",
+  "description": "Dessine directement sur ton écran, avec la DA de Handy.",
+  "main": "src/main.js",
+  "bin": {
+    "free-brush": "bin/free-brush.js"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build": "bash scripts/build-mac.sh",
+    "build:install": "bash scripts/build-mac.sh --install",
+    "install-command": "npm link"
+  },
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.6.1"
+  }
+}

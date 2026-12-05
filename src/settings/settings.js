@@ -1,0 +1,242 @@
+const api = window.freebrush;
+const ICONS = window.FB_ICONS;
+const isMac = api.platform === 'darwin';
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+
+const PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
+const MOD = isMac ? '⌘' : 'Ctrl';
+
+let settings = {};
+
+// ---------------------------------------------------------------------------
+// Icônes + navigation
+// ---------------------------------------------------------------------------
+$('#logo').innerHTML = window.FB_LOGO(30);
+$('#about-logo').innerHTML = window.FB_LOGO(56);
+for (const el of $$('[data-icon]')) {
+  el.innerHTML = el.dataset.icon === 'logo' ? window.FB_LOGO(22) : ICONS[el.dataset.icon];
+}
+
+function showSection(id) {
+  if (!document.getElementById(id)) return;
+  for (const b of $$('#nav button')) b.classList.toggle('active', b.dataset.section === id);
+  for (const s of $$('section')) s.classList.toggle('active', s.id === id);
+}
+for (const btn of $$('#nav button')) {
+  btn.addEventListener('click', () => showSection(btn.dataset.section));
+}
+api.onSection(showSection);
+
+// ---------------------------------------------------------------------------
+// Raccourci
+// ---------------------------------------------------------------------------
+function pretty(accel) {
+  if (!accel) return 'Aucun';
+  const map = isMac
+    ? { Control: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Command: '⌘', CommandOrControl: '⌘', Super: '⌘' }
+    : { Control: 'Ctrl + ', Alt: 'Alt + ', Shift: 'Maj + ', Super: 'Win + ', CommandOrControl: 'Ctrl + ' };
+  const parts = accel.split('+');
+  return parts.map((k) => map[k] ?? (k === 'Space' ? 'Espace' : k)).join(isMac ? ' ' : '');
+}
+
+const CODE_MAP = {
+  Space: 'Space',
+  Enter: 'Return',
+  Tab: 'Tab',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Semicolon: ';',
+  Quote: "'",
+  Backquote: '`',
+  Backslash: '\\',
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+};
+
+// On lit e.code (touche physique), comme le fait l'enregistrement global d'Electron.
+function keyFromCode(code) {
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit([0-9])$/.exec(code))) return m[1];
+  if ((m = /^Numpad([0-9])$/.exec(code))) return `num${m[1]}`;
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  return CODE_MAP[code] || null;
+}
+
+const shortcutBtn = $('#shortcut');
+const shortcutErr = $('#shortcut-error');
+let recording = false;
+
+function renderShortcut() {
+  shortcutBtn.classList.toggle('recording', recording);
+  shortcutBtn.textContent = recording ? 'Appuie sur une combinaison…' : pretty(settings.shortcut);
+}
+
+function showError(msg) {
+  shortcutErr.hidden = !msg;
+  shortcutErr.textContent = msg || '';
+}
+
+async function startRecording() {
+  if (recording) return;
+  recording = true;
+  showError('');
+  renderShortcut();
+  await api.suspendShortcut();
+}
+
+async function stopRecording(accel) {
+  if (!recording) return;
+  recording = false;
+  if (accel && accel !== settings.shortcut) {
+    const res = await api.setSettings({ shortcut: accel });
+    settings = res.settings;
+    if (!res.ok) showError(res.error);
+  }
+  await api.resumeShortcut();
+  renderShortcut();
+}
+
+shortcutBtn.addEventListener('click', startRecording);
+shortcutBtn.addEventListener('blur', () => stopRecording(null));
+
+window.addEventListener('keydown', (e) => {
+  if (!recording) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.key === 'Escape') return stopRecording(null);
+
+  const key = keyFromCode(e.code);
+  if (!key) return; // seulement des modificateurs pour l'instant
+
+  const mods = [];
+  if (e.ctrlKey) mods.push('Control');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push(isMac ? 'Command' : 'Super');
+
+  const isFn = /^F\d+$/.test(key);
+  if (!mods.length && !isFn) {
+    showError('Ajoute au moins un modificateur (⌃ ⌥ ⇧ ⌘) pour ne pas bloquer une touche normale.');
+    return;
+  }
+  if (mods.length === 1 && mods[0] === 'Shift' && !isFn) {
+    showError('Maj seule taperait une majuscule : ajoute ⌃, ⌥ ou ⌘.');
+    return;
+  }
+  stopRecording([...mods, key].join('+'));
+});
+
+$('#try').addEventListener('click', () => api.toggleDraw());
+
+// ---------------------------------------------------------------------------
+// Contrôles génériques
+// ---------------------------------------------------------------------------
+async function set(patch) {
+  const res = await api.setSettings(patch);
+  settings = res.settings;
+  render();
+}
+
+for (const seg of $$('.segmented')) {
+  for (const b of seg.querySelectorAll('button')) {
+    b.addEventListener('click', () => set({ [seg.dataset.setting]: b.dataset.value }));
+  }
+}
+
+for (const input of $$('input[type=checkbox][data-setting]')) {
+  input.addEventListener('change', () => set({ [input.dataset.setting]: input.checked }));
+}
+
+const swatches = $('#swatches');
+for (const c of PALETTE) {
+  const b = document.createElement('button');
+  b.innerHTML = '<i></i>';
+  b.style.setProperty('--c', c);
+  b.dataset.color = c;
+  b.title = c;
+  b.addEventListener('click', () => set({ color: c }));
+  swatches.append(b);
+}
+
+const size = $('#size');
+size.addEventListener('input', () => {
+  $('#size-value').textContent = size.value;
+  paintRange();
+});
+size.addEventListener('change', () => set({ size: Number(size.value) }));
+function paintRange() {
+  const pct = ((size.value - size.min) / (size.max - size.min)) * 100;
+  size.style.setProperty('--fill', `${pct}%`);
+}
+
+// ---------------------------------------------------------------------------
+// Liste des raccourcis
+// ---------------------------------------------------------------------------
+const KEYS = [
+  ['pen', 'Stylo', ['P']],
+  ['highlighter', 'Surligneur', ['H']],
+  ['arrow', 'Flèche', ['A']],
+  ['rect', 'Rectangle', ['R']],
+  ['ellipse', 'Ellipse', ['O']],
+  ['eraser', 'Gomme (efface trait par trait)', ['E']],
+  ['palette', 'Couleurs', ['1', '…', '8']],
+  ['pen', 'Épaisseur', ['[', ']']],
+  ['arrow', 'Contraindre (angle 15°, carré, cercle)', ['⇧']],
+  ['undo', 'Annuler', [MOD, 'Z']],
+  ['redo', 'Rétablir', [MOD, '⇧', 'Z']],
+  ['trash', 'Tout effacer', ['C']],
+  ['x', 'Quitter le mode dessin', ['Échap']],
+];
+$('#keys-list').innerHTML = KEYS.map(
+  ([icon, label, combo]) => `
+  <div class="row">
+    <div class="label">${ICONS[icon]}<span>${label}</span></div>
+    <div class="combo">${combo.map((k) => `<kbd>${k}</kbd>`).join('')}</div>
+  </div>`
+).join('');
+
+// ---------------------------------------------------------------------------
+// Rendu
+// ---------------------------------------------------------------------------
+function render() {
+  renderShortcut();
+  for (const seg of $$('.segmented')) {
+    for (const b of seg.querySelectorAll('button')) {
+      b.classList.toggle('active', settings[seg.dataset.setting] === b.dataset.value);
+    }
+  }
+  for (const input of $$('input[type=checkbox][data-setting]')) input.checked = !!settings[input.dataset.setting];
+  for (const b of swatches.children) {
+    b.classList.toggle('active', b.dataset.color.toLowerCase() === String(settings.color).toLowerCase());
+  }
+  size.value = settings.size;
+  $('#size-value').textContent = settings.size;
+  paintRange();
+}
+
+api.onSettings((s) => {
+  settings = s;
+  render();
+});
+
+Promise.all([api.getSettings(), api.getInfo()]).then(([s, info]) => {
+  settings = s;
+  render();
+  $('#version').textContent = `Version ${info.version} · Electron ${info.electron}`;
+  $('#settings-path').textContent = info.settingsPath;
+});
