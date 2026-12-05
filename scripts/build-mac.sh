@@ -35,6 +35,11 @@ npx electron-packager . FreeBrush \
   --ignore='^/(README\.md|\.gitignore)$' \
   >/dev/null
 
+# Révision du code compilé : `freebrush update` s'en sert pour savoir si l'app est à jour.
+REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && REV="$REV+dirty"
+echo "$REV" > "$APP/Contents/Resources/freebrush-commit"
+
 echo "✦ Signature locale (ad hoc)"
 codesign --force --deep --sign - "$APP" 2>/dev/null
 codesign --verify --deep "$APP"
