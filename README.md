@@ -20,6 +20,8 @@ Ensuite, depuis n'importe quel terminal (`free-brush` marche aussi) :
 | `freebrush clear`         | efface les dessins                                      |
 | `freebrush quit`          | quitte l'app                                            |
 | `freebrush update`        | met à jour le code **et** FreeBrush.app, puis la relance |
+| `freebrush dmg`           | crée un `.dmg` à partager (voir plus bas)               |
+| `freebrush dir`           | affiche le dossier du code (`cd "$(freebrush dir)"`)    |
 | `freebrush update --check`| dit s'il y a une mise à jour, sans rien installer       |
 | `freebrush --version`     | version du code et de l'app installée                   |
 
@@ -56,11 +58,13 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-npm run build:dmg             # → dist/FreeBrush-1.0.0-arm64.dmg (Mac Apple Silicon)
-npm run build:dmg:universal   # → dist/FreeBrush-1.0.0-universal.dmg (Apple Silicon + Intel, ~2× plus lourd)
+freebrush dmg             # → dist/FreeBrush-1.0.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
-Le `.dmg` contient l'app, un raccourci vers **Applications** (on glisse l'une sur l'autre) et une notice « Si macOS bloque l'ouverture ». Envoie la version `universal` si tu ne sais pas quel Mac a la personne.
+Ça marche depuis n'importe quel terminal. Depuis le dossier du code, `npm run build:dmg` et `npm run build:dmg:universal` font la même chose.
+
+Le `.dmg` contient l'app, un raccourci vers **Applications** (on glisse l'une sur l'autre) et une notice « Si macOS bloque l'ouverture ».
 
 L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Sur un autre Mac, macOS bloque donc la première ouverture : il faut cliquer « Ouvrir quand même » dans **Réglages Système → Confidentialité et sécurité** (la notice du `.dmg` l'explique). Pour supprimer cet avertissement, il faudrait signer l'app avec un certificat Developer ID (compte Apple Developer, 99 $/an) et la notariser.
 
