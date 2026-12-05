@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Commande `free-brush` : lance FreeBrush en arrière-plan (le terminal reste libre).
-//   free-brush            lance l'app (ou ouvre les réglages si elle tourne déjà)
-//   free-brush draw       bascule le mode dessin
-//   free-brush write      ouvre le mode dessin sur l'outil Texte
-//   free-brush clear      efface les dessins
-//   free-brush quit       quitte l'app
-//   free-brush --foreground   garde l'app attachée au terminal (logs)
-//   free-brush --dev          lance les sources même si FreeBrush.app est installée
+// Commande `freebrush` (alias `free-brush`) : lance FreeBrush en arrière-plan (le terminal reste libre).
+//   freebrush            lance l'app (ou ouvre les réglages si elle tourne déjà)
+//   freebrush draw       bascule le mode dessin
+//   freebrush write      ouvre le mode dessin sur l'outil Texte
+//   freebrush clear      efface les dessins
+//   freebrush quit       quitte l'app
+//   freebrush update     met à jour le code et FreeBrush.app (voir bin/update.js)
+//   freebrush --version  affiche la version du code et de l'app installée
+//   freebrush --foreground   garde l'app attachée au terminal (logs)
+//   freebrush --dev          lance les sources même si FreeBrush.app est installée
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -18,13 +20,35 @@ if (args.includes('-h') || args.includes('--help')) {
   console.log(`FreeBrush — dessine directement sur ton écran
 
 Usage :
-  free-brush              lancer l'app (ou ouvrir les réglages)
-  free-brush draw         activer / désactiver le mode dessin
-  free-brush write        écrire sur l'écran (outil Texte)
-  free-brush clear        effacer les dessins
-  free-brush quit         quitter l'app
-  free-brush --foreground rester attaché au terminal
-  free-brush --dev        lancer les sources au lieu de l'app installée`);
+  freebrush                 lancer l'app (ou ouvrir les réglages)
+  freebrush draw            activer / désactiver le mode dessin
+  freebrush write           écrire sur l'écran (outil Texte)
+  freebrush clear           effacer les dessins
+  freebrush quit            quitter l'app
+  freebrush update          mettre à jour le code et FreeBrush.app
+  freebrush update --check  voir s'il y a une mise à jour, sans l'installer
+  freebrush update --force  recompiler l'app même si elle semble à jour
+  freebrush update --no-app mettre à jour le code sans recompiler l'app
+  freebrush --version       afficher la version installée
+  freebrush --foreground    rester attaché au terminal
+  freebrush --dev           lancer les sources au lieu de l'app installée`);
+  process.exit(0);
+}
+
+if (args[0] === 'update') {
+  require('./update')(args.slice(1));
+  process.exit(0);
+}
+
+if (args.includes('-v') || args.includes('--version')) {
+  const { version } = require('../package.json');
+  const { currentRevision, installedRevision } = require('./update');
+  const short = (rev) => (rev ? rev.slice(0, 7) + (rev.endsWith('+dirty') ? '+modifs' : '') : null);
+  console.log(`FreeBrush ${version}`);
+  console.log(`  code           ${short(currentRevision()) || 'hors git'}`);
+  if (process.platform === 'darwin') {
+    console.log(`  FreeBrush.app  ${short(installedRevision()) || 'non installée (ou compilée avant le suivi de version)'}`);
+  }
   process.exit(0);
 }
 

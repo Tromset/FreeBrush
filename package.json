@@ -5,12 +5,16 @@
   "description": "Dessine directement sur ton écran, avec la DA de Handy.",
   "main": "src/main.js",
   "bin": {
+    "freebrush": "bin/free-brush.js",
     "free-brush": "bin/free-brush.js"
   },
   "scripts": {
     "start": "electron .",
     "build": "bash scripts/build-mac.sh",
     "build:install": "bash scripts/build-mac.sh --install",
+    "build:dmg": "bash scripts/build-mac.sh --dmg",
+    "build:dmg:universal": "bash scripts/build-mac.sh --dmg --universal",
+    "update": "node bin/free-brush.js update",
     "install-command": "npm link"
   },
   "license": "MIT",

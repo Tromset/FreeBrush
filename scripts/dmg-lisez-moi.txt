@@ -1,0 +1,22 @@
+FreeBrush — installation
+
+1. Glisse FreeBrush dans le dossier Applications (à côté, dans cette fenêtre).
+2. Ouvre FreeBrush depuis le dossier Applications.
+
+Si macOS refuse de l'ouvrir (« Apple ne peut pas vérifier… ») :
+
+FreeBrush n'est pas signée avec un compte développeur Apple payant, donc macOS
+la bloque à la première ouverture. Pour l'autoriser :
+
+  • Ouvre Réglages Système → Confidentialité et sécurité.
+  • Descends jusqu'au message sur FreeBrush et clique « Ouvrir quand même ».
+  • Confirme avec ton mot de passe.
+
+Si macOS dit que l'app est « endommagée », ouvre le Terminal et tape :
+
+  xattr -dr com.apple.quarantine /Applications/FreeBrush.app
+
+puis relance FreeBrush. Ça n'est à faire qu'une fois.
+
+FreeBrush vit dans la barre de menus (icône pinceau).
+Raccourci pour dessiner : Control + Maj + D.
