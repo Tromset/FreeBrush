@@ -54,7 +54,11 @@ REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 echo "$REV" > "$APP/Contents/Resources/freebrush-commit"
 
 echo "✦ Signature locale (ad hoc)"
-codesign --force --deep --sign - "$APP" 2>/dev/null
+# Retire les attributs étendus (FinderInfo, provenance…) que macOS ou iCloud Drive
+# posent sur les fichiers : codesign les refuse (« resource fork, Finder information,
+# or similar detritus not allowed »), ce qui arrive quand le dossier est sur un Bureau synchronisé.
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP"
 codesign --verify --deep "$APP"
 
 echo "✦ Prêt : $APP ($(du -sh "$APP" | cut -f1))"
@@ -62,7 +66,7 @@ echo "✦ Prêt : $APP ($(du -sh "$APP" | cut -f1))"
 if [ "$INSTALL" = 1 ]; then
   pkill -f "FreeBrush.app/Contents/MacOS/FreeBrush" 2>/dev/null || true
   rm -rf /Applications/FreeBrush.app
-  ditto "$APP" /Applications/FreeBrush.app
+  ditto --norsrc --noextattr "$APP" /Applications/FreeBrush.app
   echo "✦ Installé dans /Applications/FreeBrush.app"
 fi
 
@@ -72,7 +76,7 @@ if [ "$DMG" = 1 ]; then
   STAGE="build/dmg"
   echo "✦ Image disque"
   rm -rf "$STAGE" && mkdir -p "$STAGE"
-  ditto "$APP" "$STAGE/FreeBrush.app"
+  ditto --norsrc --noextattr "$APP" "$STAGE/FreeBrush.app"
   ln -s /Applications "$STAGE/Applications"
   cp scripts/dmg-lisez-moi.txt "$STAGE/Si macOS bloque l’ouverture.txt"
   rm -f "$DMG_PATH"
