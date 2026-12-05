@@ -1,7 +1,7 @@
 {
   "name": "free-brush",
   "productName": "FreeBrush",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Dessine directement sur ton écran, avec la DA de Handy.",
   "main": "src/main.js",
   "bin": {
