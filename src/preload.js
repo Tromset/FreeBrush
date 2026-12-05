@@ -16,7 +16,8 @@ contextBridge.exposeInMainWorld('freebrush', {
   toggleDraw: () => ipcRenderer.send('draw:toggle'),
 
   // Overlay
-  onMode: (cb) => ipcRenderer.on('overlay:mode', (_e, mode, settings, insets) => cb(mode, settings, insets)),
+  onMode: (cb) =>
+    ipcRenderer.on('overlay:mode', (_e, mode, settings, insets, opts) => cb(mode, settings, insets, opts)),
   onClear: (cb) => ipcRenderer.on('overlay:clear', () => cb()),
   exit: () => ipcRenderer.send('overlay:exit'),
   reportCount: (n) => ipcRenderer.send('overlay:count', n),

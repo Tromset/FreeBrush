@@ -19,9 +19,9 @@ app.setName('FreeBrush');
 app.setPath('userData', path.join(app.getPath('appData'), 'FreeBrush'));
 
 // ---------------------------------------------------------------------------
-// Commandes : `free-brush draw | settings | clear | quit`
+// Commandes : `free-brush draw | write | settings | clear | quit`
 // ---------------------------------------------------------------------------
-const COMMANDS = ['draw', 'settings', 'clear', 'quit'];
+const COMMANDS = ['draw', 'write', 'settings', 'clear', 'quit'];
 const commandFrom = (argv) =>
   argv.map((a) => String(a).toLowerCase()).find((a) => COMMANDS.includes(a));
 const startCommand = commandFrom(process.argv.slice(1));
@@ -49,6 +49,14 @@ const DEFAULTS = {
   color: '#da5893',
   size: 6,
   showHints: true,
+  // Outil Texte
+  textFont: 'system',
+  textSize: 32,
+  textBold: false,
+  textItalic: false,
+  textUnderline: false,
+  textAlign: 'left',
+  textBg: 'none',
 };
 
 let settings = { ...DEFAULTS };
@@ -147,7 +155,8 @@ function ensureOverlay() {
   return overlay;
 }
 
-async function enterDraw() {
+// opts.tool : outil à sélectionner en entrant (ex. 'text' pour `free-brush write`).
+async function enterDraw(opts = {}) {
   const ov = ensureOverlay();
   await overlayReady;
 
@@ -169,7 +178,7 @@ async function enterDraw() {
   };
 
   mode = 'draw';
-  ov.webContents.send('overlay:mode', 'draw', settings, insets);
+  ov.webContents.send('overlay:mode', 'draw', settings, insets, opts);
   ov.show();
   ov.moveTop();
   ov.focus();
@@ -205,6 +214,11 @@ function clearDrawings() {
 function toggleDraw() {
   if (mode === 'draw') exitDraw();
   else enterDraw();
+}
+
+// Ouvre le mode dessin directement sur l'outil Texte.
+function startWriting() {
+  return enterDraw({ tool: 'text' });
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +306,7 @@ function buildAppMenu() {
           registerAccelerator: false,
           click: toggleDraw,
         },
+        { label: 'Écrire sur l’écran', click: startWriting },
         { label: 'Effacer les dessins', enabled: strokeCount > 0, click: clearDrawings },
         { type: 'separator' },
         { label: 'Réglages du dessin…', click: () => openSettings('drawing') },
@@ -333,6 +348,7 @@ function updateTray() {
         registerAccelerator: false,
         click: toggleDraw,
       },
+      { label: 'Écrire sur l’écran', click: startWriting },
       { label: 'Effacer les dessins', enabled: strokeCount > 0, click: clearDrawings },
       { type: 'separator' },
       { label: 'Réglages…', click: () => openSettings('general') },
@@ -394,6 +410,8 @@ function runCommand(cmd) {
   switch (cmd) {
     case 'draw':
       return toggleDraw();
+    case 'write':
+      return startWriting();
     case 'clear':
       return clearDrawings();
     case 'quit':
