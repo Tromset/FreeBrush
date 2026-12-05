@@ -52,7 +52,16 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 
 **La première fois**, la commande `update` n'existe pas encore chez toi : fais une fois `git pull && npm link` dans le dossier FreeBrush, puis `freebrush update`.
 
-L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Pour la distribuer à d'autres, il faudrait la signer avec un certificat Developer ID et la notariser.
+## Partager FreeBrush (.dmg)
+
+```bash
+npm run build:dmg             # → dist/FreeBrush-1.0.0-arm64.dmg (Mac Apple Silicon)
+npm run build:dmg:universal   # → dist/FreeBrush-1.0.0-universal.dmg (Apple Silicon + Intel, ~2× plus lourd)
+```
+
+Le `.dmg` contient l'app, un raccourci vers **Applications** (on glisse l'une sur l'autre) et une notice « Si macOS bloque l'ouverture ». Envoie la version `universal` si tu ne sais pas quel Mac a la personne.
+
+L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Sur un autre Mac, macOS bloque donc la première ouverture : il faut cliquer « Ouvrir quand même » dans **Réglages Système → Confidentialité et sécurité** (la notice du `.dmg` l'explique). Pour supprimer cet avertissement, il faudrait signer l'app avec un certificat Developer ID (compte Apple Developer, 99 $/an) et la notariser.
 
 ## Mode dessin
 
