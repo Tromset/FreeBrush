@@ -1,5 +1,6 @@
 const api = window.freebrush;
 const ICONS = window.FB_ICONS;
+const FONTS = window.FB_FONTS;
 const isMac = api.platform === 'darwin';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
@@ -152,7 +153,7 @@ async function set(patch) {
   render();
 }
 
-for (const seg of $$('.segmented')) {
+for (const seg of $$('.segmented[data-setting]')) {
   for (const b of seg.querySelectorAll('button')) {
     b.addEventListener('click', () => set({ [seg.dataset.setting]: b.dataset.value }));
   }
@@ -176,12 +177,70 @@ for (const c of PALETTE) {
 const size = $('#size');
 size.addEventListener('input', () => {
   $('#size-value').textContent = size.value;
-  paintRange();
+  paintRange(size);
 });
 size.addEventListener('change', () => set({ size: Number(size.value) }));
-function paintRange() {
-  const pct = ((size.value - size.min) / (size.max - size.min)) * 100;
-  size.style.setProperty('--fill', `${pct}%`);
+function paintRange(input) {
+  const pct = ((input.value - input.min) / (input.max - input.min)) * 100;
+  input.style.setProperty('--fill', `${pct}%`);
+}
+
+// ---------------------------------------------------------------------------
+// Texte
+// ---------------------------------------------------------------------------
+const textFont = $('#text-font');
+const textSize = $('#text-size');
+const textPreview = $('#text-preview');
+
+function renderFontOptions() {
+  const ids = FONTS.PRESETS.map((f) => f.id);
+  // Une police installée choisie depuis l'overlay reste sélectionnable ici.
+  if (FONTS.isLocal(settings.textFont)) ids.push(settings.textFont);
+  textFont.replaceChildren(
+    ...ids.map((id) => {
+      const o = document.createElement('option');
+      o.value = id;
+      o.textContent = FONTS.labelOf(id);
+      return o;
+    })
+  );
+  textFont.value = settings.textFont;
+}
+textFont.addEventListener('change', () => set({ textFont: textFont.value }));
+
+textSize.addEventListener('input', () => {
+  $('#text-size-value').textContent = textSize.value;
+  paintRange(textSize);
+  renderTextPreview(Number(textSize.value));
+});
+textSize.addEventListener('change', () => set({ textSize: Number(textSize.value) }));
+
+for (const b of $$('[data-toggle]')) {
+  b.addEventListener('click', () => set({ [b.dataset.toggle]: !settings[b.dataset.toggle] }));
+}
+
+function contrastOf(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex));
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return lum > 0.6 ? '#0f0f0f' : '#ffffff';
+}
+
+function renderTextPreview(sizePx = settings.textSize) {
+  const p = textPreview.style;
+  const shown = Math.min(sizePx, 56); // l'aperçu reste dans la carte
+  p.fontFamily = FONTS.stackOf(settings.textFont);
+  p.fontSize = `${shown}px`;
+  p.fontWeight = settings.textBold ? 700 : 400;
+  p.fontStyle = settings.textItalic ? 'italic' : 'normal';
+  p.textDecoration = settings.textUnderline ? 'underline' : 'none';
+  p.textAlign = settings.textAlign;
+  p.setProperty('--c', settings.color);
+  p.setProperty('--ink', contrastOf(settings.color));
+  p.setProperty('--halo', contrastOf(settings.color));
+  p.setProperty('--halo-w', `${Math.max(2, shown * 0.14)}px`);
+  textPreview.dataset.bg = settings.textBg;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +252,7 @@ const KEYS = [
   ['arrow', 'Flèche', ['A']],
   ['rect', 'Rectangle', ['R']],
   ['ellipse', 'Ellipse', ['O']],
+  ['text', 'Texte : clique ou tape pour écrire', ['T']],
   ['eraser', 'Gomme (efface trait par trait)', ['E']],
   ['palette', 'Couleurs', ['1', '…', '8']],
   ['pen', 'Épaisseur', ['[', ']']],
@@ -202,20 +262,33 @@ const KEYS = [
   ['trash', 'Tout effacer', ['C']],
   ['x', 'Quitter le mode dessin', ['Échap']],
 ];
-$('#keys-list').innerHTML = KEYS.map(
-  ([icon, label, combo]) => `
+const TEXT_KEYS_LIST = [
+  ['text', 'Valider le texte', ['Échap']],
+  ['text', 'Nouvelle ligne', ['↩']],
+  ['text', 'Gras · Italique · Souligné', [MOD, 'B', 'I', 'U']],
+  ['text', 'Taille du texte', [MOD, '−', '+']],
+  ['arrow', 'Déplacer un texte : le glisser avec l’outil Texte', []],
+  ['pen', 'Modifier un texte : cliquer dessus avec l’outil Texte', []],
+];
+const keyRows = (list) =>
+  list
+    .map(
+      ([icon, label, combo]) => `
   <div class="row">
     <div class="label">${ICONS[icon]}<span>${label}</span></div>
     <div class="combo">${combo.map((k) => `<kbd>${k}</kbd>`).join('')}</div>
   </div>`
-).join('');
+    )
+    .join('');
+$('#keys-list').innerHTML = keyRows(KEYS);
+$('#text-keys-list').innerHTML = keyRows(TEXT_KEYS_LIST);
 
 // ---------------------------------------------------------------------------
 // Rendu
 // ---------------------------------------------------------------------------
 function render() {
   renderShortcut();
-  for (const seg of $$('.segmented')) {
+  for (const seg of $$('.segmented[data-setting]')) {
     for (const b of seg.querySelectorAll('button')) {
       b.classList.toggle('active', settings[seg.dataset.setting] === b.dataset.value);
     }
@@ -226,7 +299,13 @@ function render() {
   }
   size.value = settings.size;
   $('#size-value').textContent = settings.size;
-  paintRange();
+  paintRange(size);
+  renderFontOptions();
+  textSize.value = settings.textSize;
+  $('#text-size-value').textContent = settings.textSize;
+  paintRange(textSize);
+  for (const b of $$('[data-toggle]')) b.classList.toggle('active', !!settings[b.dataset.toggle]);
+  renderTextPreview();
 }
 
 api.onSettings((s) => {

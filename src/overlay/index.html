@@ -15,11 +15,33 @@
     <canvas id="live"></canvas>
     <div id="frame"></div>
     <div id="cursor"></div>
+    <div id="text-editor" contenteditable="plaintext-only" spellcheck="false" data-placeholder="Tape ton texte…" hidden></div>
 
     <div class="ov-stage" id="stage">
       <div class="ov-column">
         <div class="chip" id="hint"></div>
         <div class="chip" id="toast"></div>
+        <div class="scard" id="textbar">
+          <div class="fontpick">
+            <button class="fbtn" id="font-btn" title="Police"><span id="font-name"></span></button>
+            <div class="fpop" id="font-pop" hidden>
+              <label class="fsearch"><span id="font-search-icon"></span><input id="font-search" type="text" placeholder="Rechercher une police" spellcheck="false" /></label>
+              <div class="flist" id="font-list"></div>
+            </div>
+          </div>
+          <span class="sep"></span>
+          <div class="group stepper">
+            <button class="tbtn sm" id="tsize-dn" title="Plus petit (⌘−)"></button>
+            <input id="tsize" type="number" min="8" max="200" step="1" title="Taille du texte (px)" />
+            <button class="tbtn sm" id="tsize-up" title="Plus grand (⌘+)"></button>
+          </div>
+          <span class="sep"></span>
+          <div class="group" id="tstyle"></div>
+          <span class="sep"></span>
+          <div class="group" id="talign"></div>
+          <span class="sep"></span>
+          <div class="group" id="tbg"></div>
+        </div>
         <div class="scard" id="bar">
           <div class="group" id="tools"></div>
           <span class="sep"></span>
@@ -34,6 +56,7 @@
     </div>
 
     <script src="../shared/icons.js"></script>
+    <script src="../shared/fonts.js"></script>
     <script src="overlay.js"></script>
   </body>
 </html>

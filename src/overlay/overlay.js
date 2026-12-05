@@ -1,5 +1,6 @@
 const api = window.freebrush;
 const ICONS = window.FB_ICONS;
+const FONTS = window.FB_FONTS;
 const isMac = api.platform === 'darwin';
 const $ = (s) => document.querySelector(s);
 
@@ -21,11 +22,36 @@ const TOOLS = [
   { id: 'arrow', label: 'Flèche', key: 'A' },
   { id: 'rect', label: 'Rectangle', key: 'R' },
   { id: 'ellipse', label: 'Ellipse', key: 'O' },
+  { id: 'text', label: 'Texte', key: 'T' },
   { id: 'eraser', label: 'Gomme', key: 'E' },
 ];
 const MOD = isMac ? '⌘' : 'Ctrl+';
 
-let state = { tool: 'pen', color: PALETTE[0], size: 6 };
+// Style du texte. Chaque champ correspond à un réglage `text…` enregistré.
+const TEXT_KEYS = {
+  font: 'textFont',
+  size: 'textSize',
+  bold: 'textBold',
+  italic: 'textItalic',
+  underline: 'textUnderline',
+  align: 'textAlign',
+  bg: 'textBg',
+};
+const TEXT_MIN = 8;
+const TEXT_MAX = 200;
+const TEXT_BGS = [
+  { id: 'none', label: 'Sans fond' },
+  { id: 'halo', label: 'Contour (lisible sur tout fond)' },
+  { id: 'soft', label: 'Fond léger' },
+  { id: 'fill', label: 'Fond plein' },
+];
+
+let state = {
+  tool: 'pen',
+  color: PALETTE[0],
+  size: 6,
+  text: { font: 'system', size: 32, bold: false, italic: false, underline: false, align: 'left', bg: 'none' },
+};
 let settings = {};
 let mode = 'off';
 
@@ -37,6 +63,8 @@ let erasing = false;
 let erasedThisGesture = false;
 let pointer = { x: -100, y: -100 };
 let overUI = false;
+let edit = null; // texte en cours de frappe
+let drag = null; // texte en cours de déplacement
 
 let W = 0;
 let H = 0;
@@ -95,6 +123,7 @@ function rectOf(a, b) {
 }
 
 function drawStroke(ctx, s) {
+  if (s.tool === 'text') return drawText(ctx, s);
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -147,6 +176,90 @@ function drawStroke(ctx, s) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// Texte : mise en page partagée entre le canvas et l'éditeur (mêmes mesures)
+// ---------------------------------------------------------------------------
+const fontOf = (t) => `${t.italic ? 'italic ' : ''}${t.bold ? 700 : 400} ${t.size}px ${FONTS.stackOf(t.font)}`;
+const lineHeightOf = (size) => Math.round(size * 1.25);
+const padOf = (size) => Math.round(size * 0.3);
+const clampTextSize = (n) => Math.max(TEXT_MIN, Math.min(TEXT_MAX, Math.round(Number(n) || 0)));
+
+function contrastOf(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex));
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+  return lum > 0.6 ? '#0f0f0f' : '#ffffff';
+}
+
+function layoutText(s) {
+  bctx.save();
+  bctx.font = fontOf(s);
+  const lines = s.text.split('\n');
+  const widths = lines.map((l) => bctx.measureText(l).width);
+  const m = bctx.measureText('Hg');
+  bctx.restore();
+  const lh = lineHeightOf(s.size);
+  const asc = m.fontBoundingBoxAscent ?? s.size * 0.8;
+  const desc = m.fontBoundingBoxDescent ?? s.size * 0.2;
+  // Même position de ligne de base que le CSS : le texte est centré dans la hauteur de ligne.
+  const baseline = (lh - (asc + desc)) / 2 + asc;
+  return { lines, widths, w: Math.max(0, ...widths), h: lines.length * lh, lh, baseline };
+}
+
+const layoutOf = (s) => s.layout || (s.layout = layoutText(s));
+
+function textBox(s) {
+  const L = layoutOf(s);
+  const pad = padOf(s.size);
+  return { x: s.x - pad, y: s.y - pad, w: L.w + pad * 2, h: L.h + pad * 2 };
+}
+
+function drawText(ctx, s) {
+  const L = layoutOf(s);
+  const pad = padOf(s.size);
+  ctx.save();
+  if (s.bg === 'soft' || s.bg === 'fill') {
+    const b = textBox(s);
+    ctx.globalAlpha = s.bg === 'soft' ? 0.22 : 1;
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, Math.max(4, pad * 0.8));
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  ctx.font = fontOf(s);
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  const ink = s.bg === 'fill' ? contrastOf(s.color) : s.color;
+  L.lines.forEach((line, i) => {
+    const dx = s.align === 'center' ? (L.w - L.widths[i]) / 2 : s.align === 'right' ? L.w - L.widths[i] : 0;
+    const x = s.x + dx;
+    const y = s.y + i * L.lh + L.baseline;
+    if (s.bg === 'halo') {
+      ctx.strokeStyle = contrastOf(s.color);
+      ctx.lineWidth = Math.max(2, s.size * 0.14);
+      ctx.strokeText(line, x, y);
+    }
+    ctx.fillStyle = ink;
+    ctx.fillText(line, x, y);
+    if (s.underline && L.widths[i] > 0) {
+      ctx.fillRect(x, y + Math.max(2, s.size * 0.1), L.widths[i], Math.max(1, s.size / 16));
+    }
+  });
+  ctx.restore();
+}
+
+function textAt(p) {
+  for (let i = strokes.length - 1; i >= 0; i--) {
+    const s = strokes[i];
+    if (s.tool !== 'text') continue;
+    const b = textBox(s);
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return i;
+  }
+  return -1;
+}
+
 function redraw() {
   bctx.clearRect(0, 0, W, H);
   for (const s of strokes) drawStroke(bctx, s);
@@ -172,7 +285,14 @@ function commit() {
   updateBar();
 }
 
+function pushHistory(prev) {
+  undoStack.push(prev);
+  if (undoStack.length > 300) undoStack.shift();
+  redoStack = [];
+}
+
 function undo() {
+  commitEditor();
   if (!undoStack.length) return;
   redoStack.push(strokes);
   strokes = undoStack.pop();
@@ -180,6 +300,7 @@ function undo() {
 }
 
 function redo() {
+  commitEditor();
   if (!redoStack.length) return;
   undoStack.push(strokes);
   strokes = redoStack.pop();
@@ -187,6 +308,7 @@ function redo() {
 }
 
 function clearAll() {
+  commitEditor();
   if (!strokes.length) return;
   snapshot();
   strokes = [];
@@ -194,6 +316,8 @@ function clearAll() {
 }
 
 function resetAll() {
+  cancelEditor();
+  drag = null;
   strokes = [];
   undoStack = [];
   redoStack = [];
@@ -244,6 +368,10 @@ function outlineOf(s) {
 }
 
 function hits(s, p, radius) {
+  if (s.tool === 'text') {
+    const b = textBox(s);
+    return p.x >= b.x - radius && p.x <= b.x + b.w + radius && p.y >= b.y - radius && p.y <= b.y + b.h + radius;
+  }
   const { pts, closed } = s.outline;
   const reach = radius + lineWidthOf(s) / 2;
   if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= reach;
@@ -293,8 +421,24 @@ function point(e) {
 
 live.addEventListener('pointerdown', (e) => {
   if (mode !== 'draw' || e.button !== 0) return;
-  live.setPointerCapture(e.pointerId);
   const p = point(e);
+  closeFontPop();
+  if (edit) {
+    // Un clic hors de l'éditeur valide le texte en cours.
+    commitEditor();
+    return;
+  }
+  if (state.tool === 'text') {
+    const i = textAt(p);
+    if (i >= 0) {
+      live.setPointerCapture(e.pointerId);
+      drag = { index: i, orig: strokes[i], start: p, snap: null };
+    } else {
+      openEditor(p);
+    }
+    return;
+  }
+  live.setPointerCapture(e.pointerId);
   if (state.tool === 'eraser') {
     erasing = true;
     erasedThisGesture = false;
@@ -308,6 +452,20 @@ live.addEventListener('pointerdown', (e) => {
 live.addEventListener('pointermove', (e) => {
   pointer = point(e);
   moveCursor();
+  if (drag) {
+    const dx = pointer.x - drag.start.x;
+    const dy = pointer.y - drag.start.y;
+    if (!drag.snap && Math.hypot(dx, dy) < 4) return;
+    if (!drag.snap) drag.snap = strokes.slice();
+    const o = drag.orig;
+    strokes[drag.index] = { ...o, x: o.x + dx, y: o.y + dy, layout: o.layout };
+    redraw();
+    return;
+  }
+  if (state.tool === 'text') {
+    document.body.classList.toggle('over-text', !edit && textAt(pointer) >= 0);
+    return;
+  }
   const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   if (erasing) {
     for (const ev of events.length ? events : [e]) eraseAt(point(ev));
@@ -327,6 +485,19 @@ live.addEventListener('pointermove', (e) => {
 });
 
 function endGesture() {
+  if (drag) {
+    const d = drag;
+    drag = null;
+    if (d.snap) {
+      // Le texte a été déplacé.
+      pushHistory(d.snap);
+      commit();
+    } else {
+      // Simple clic sur un texte : on le rouvre pour le modifier.
+      openEditor(null, d.index);
+    }
+    return;
+  }
   if (erasing) {
     erasing = false;
     return;
@@ -361,7 +532,9 @@ function updateCursorStyle() {
   if (state.tool === 'eraser') cursorEl.classList.add('eraser');
   if (state.tool === 'highlighter') cursorEl.classList.add('highlighter');
   cursorEl.style.setProperty('--cursor-color', state.color);
-  cursorEl.classList.toggle('visible', !overUI);
+  cursorEl.classList.toggle('visible', !overUI && state.tool !== 'text');
+  document.body.classList.toggle('text-tool', state.tool === 'text');
+  if (state.tool !== 'text') document.body.classList.remove('over-text');
   moveCursor();
 }
 
@@ -369,14 +542,21 @@ function updateCursorStyle() {
 // Barre d'outils
 // ---------------------------------------------------------------------------
 const bar = $('#bar');
-bar.addEventListener('pointerenter', () => {
-  overUI = true;
-  updateCursorStyle();
-});
-bar.addEventListener('pointerleave', () => {
-  overUI = false;
-  updateCursorStyle();
-});
+const textbar = $('#textbar');
+for (const el of [bar, textbar]) {
+  el.addEventListener('pointerenter', () => {
+    overUI = true;
+    updateCursorStyle();
+  });
+  el.addEventListener('pointerleave', () => {
+    overUI = false;
+    updateCursorStyle();
+  });
+  // Cliquer sur un bouton ne doit pas retirer le focus du texte en cours de frappe.
+  el.addEventListener('mousedown', (e) => {
+    if (!e.target.closest('input')) e.preventDefault();
+  });
+}
 document.addEventListener('pointermove', (e) => {
   if (e.target !== live) return;
   pointer = point(e);
@@ -441,14 +621,328 @@ function updateBar() {
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
   $('#clear').disabled = !strokes.length;
+  updateTextBar();
 }
 
 function setState(patch, { persist = true } = {}) {
+  const prevTool = state.tool;
   state = { ...state, ...patch };
+  if (state.tool !== 'text') {
+    commitEditor();
+    closeFontPop();
+  }
+  if (edit) styleEditor();
   updateBar();
   updateCursorStyle();
+  if (state.tool === 'text' && prevTool !== 'text' && mode === 'draw' && settings.showHints) showTextHint();
   if (persist) api.setSettings({ tool: state.tool, color: state.color, size: state.size });
 }
+
+// ---------------------------------------------------------------------------
+// Éditeur de texte : un bloc éditable posé à l'endroit du clic, rendu à l'identique
+// sur le canvas une fois validé.
+// ---------------------------------------------------------------------------
+const editor = $('#text-editor');
+
+function styleEditor() {
+  if (!edit) return;
+  const t = state.text;
+  const pad = padOf(t.size);
+  const ink = t.bg === 'fill' ? contrastOf(state.color) : state.color;
+  editor.style.font = fontOf(t);
+  editor.style.lineHeight = `${lineHeightOf(t.size)}px`;
+  editor.style.padding = `${pad}px`;
+  editor.style.left = `${edit.x - pad}px`;
+  editor.style.top = `${edit.y - pad}px`;
+  editor.style.textAlign = t.align;
+  editor.style.textDecoration = t.underline ? 'underline' : 'none';
+  editor.style.setProperty('--pad', `${pad}px`);
+  editor.style.setProperty('--c', state.color);
+  editor.style.setProperty('--ink', ink);
+  editor.style.setProperty('--halo', contrastOf(state.color));
+  editor.style.setProperty('--halo-w', `${Math.max(2, t.size * 0.14)}px`);
+  editor.style.setProperty('--ul', `${Math.max(1, t.size / 16)}px`);
+  editor.style.setProperty('--ul-off', `${Math.max(2, t.size * 0.1)}px`);
+  editor.style.setProperty('--r', `${Math.max(4, pad * 0.8)}px`);
+  editor.dataset.bg = t.bg;
+}
+
+function caretToEnd() {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  range.collapse(false);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function focusEditor() {
+  if (!edit) return;
+  editor.focus();
+}
+
+const textOfEditor = () => editor.innerText.replace(/\u00a0/g, ' ').replace(/\n+$/, '');
+const syncEmpty = () => editor.classList.toggle('empty', !editor.textContent);
+
+// p : point cliqué (nouveau texte) ; index : texte existant à modifier.
+function openEditor(p, index = -1, initial = '') {
+  commitEditor();
+  const snap = strokes.slice();
+  if (index >= 0) {
+    const s = strokes[index];
+    // On reprend le style du texte modifié, sans toucher aux réglages par défaut.
+    state.color = s.color;
+    state.text = { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, align: s.align, bg: s.bg };
+    strokes = strokes.filter((_, j) => j !== index);
+    redraw();
+    edit = { x: s.x, y: s.y, orig: s, index, snap };
+    editor.textContent = s.text;
+  } else {
+    // Le clic tombe au milieu de la première ligne.
+    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, orig: null, index: strokes.length, snap };
+    editor.textContent = initial;
+  }
+  document.body.classList.add('editing');
+  document.body.classList.remove('over-text');
+  editor.hidden = false;
+  styleEditor();
+  syncEmpty();
+  updateBar();
+  updateTextBar();
+  editor.focus();
+  caretToEnd();
+}
+
+function closeEditorUI() {
+  editor.hidden = true;
+  editor.textContent = '';
+  document.body.classList.remove('editing');
+  if (document.activeElement === editor) editor.blur();
+}
+
+function cancelEditor() {
+  if (!edit) return;
+  edit = null;
+  closeEditorUI();
+}
+
+function commitEditor() {
+  if (!edit) return;
+  const e = edit;
+  const text = textOfEditor();
+  edit = null;
+  closeEditorUI();
+
+  if (!text.trim()) {
+    // Texte vidé : s'il existait, c'est une suppression.
+    if (e.orig) {
+      pushHistory(e.snap);
+      commit();
+    }
+    return;
+  }
+  const s = { tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
+  const o = e.orig;
+  const unchanged =
+    o && o.text === s.text && o.color === s.color && Object.keys(TEXT_KEYS).every((k) => o[k] === s[k]);
+  if (unchanged) {
+    strokes = e.snap;
+    commit();
+    return;
+  }
+  strokes.splice(Math.min(e.index, strokes.length), 0, s);
+  pushHistory(e.snap);
+  commit();
+}
+
+editor.addEventListener('input', syncEmpty);
+editor.addEventListener('keydown', (e) => {
+  e.stopPropagation(); // les raccourcis d'outils ne s'appliquent pas pendant la frappe
+  const mod = e.metaKey || e.ctrlKey;
+  const key = e.key.toLowerCase();
+  if (e.key === 'Escape' || (mod && e.key === 'Enter')) {
+    e.preventDefault();
+    commitEditor();
+    return;
+  }
+  if (!mod) return;
+  const toggle = { b: 'bold', i: 'italic', u: 'underline' }[key];
+  if (toggle) {
+    e.preventDefault();
+    setText({ [toggle]: !state.text[toggle] });
+  } else if (key === '=' || key === '+' || key === '-') {
+    e.preventDefault();
+    bumpTextSize(key === '-' ? -1 : 1);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Barre Texte : police, taille, gras / italique / souligné, alignement, fond
+// ---------------------------------------------------------------------------
+function setText(patch, { persist = true } = {}) {
+  if ('size' in patch) patch.size = clampTextSize(patch.size);
+  state.text = { ...state.text, ...patch };
+  styleEditor();
+  updateTextBar();
+  if (persist) {
+    api.setSettings(Object.fromEntries(Object.entries(patch).map(([k, v]) => [TEXT_KEYS[k], v])));
+  }
+}
+
+function bumpTextSize(dir) {
+  const n = state.text.size;
+  const step = n >= 64 ? 8 : n >= 32 ? 4 : n >= 16 ? 2 : 1;
+  setText({ size: n + dir * step });
+  if (!edit) toast(`Texte <kbd>${state.text.size} px</kbd>`);
+}
+
+const fontBtn = $('#font-btn');
+const fontPop = $('#font-pop');
+const fontList = $('#font-list');
+const fontSearch = $('#font-search');
+const tsize = $('#tsize');
+let localFonts = [];
+
+function fontItem(id) {
+  const b = document.createElement('button');
+  b.className = 'fitem';
+  b.dataset.font = id;
+  b.textContent = FONTS.labelOf(id);
+  b.style.fontFamily = FONTS.stackOf(id);
+  b.addEventListener('click', () => {
+    setText({ font: id });
+    closeFontPop();
+    focusEditor();
+  });
+  return b;
+}
+
+function renderFontList() {
+  const q = fontSearch.value.trim().toLowerCase();
+  const match = (id) => !q || FONTS.labelOf(id).toLowerCase().includes(q);
+  const presets = FONTS.PRESETS.map((f) => f.id).filter(match);
+  const locals = localFonts.map(FONTS.localId).filter(match);
+  fontList.replaceChildren();
+  const head = (txt) => {
+    const h = document.createElement('div');
+    h.className = 'fhead';
+    h.textContent = txt;
+    fontList.append(h);
+  };
+  if (presets.length) {
+    head('FreeBrush');
+    presets.forEach((id) => fontList.append(fontItem(id)));
+  }
+  if (locals.length) {
+    head('Polices installées');
+    locals.forEach((id) => fontList.append(fontItem(id)));
+  }
+  if (!presets.length && !locals.length) head('Aucune police trouvée');
+  for (const b of fontList.querySelectorAll('.fitem')) b.classList.toggle('active', b.dataset.font === state.text.font);
+}
+
+async function openFontPop() {
+  fontPop.hidden = false;
+  fontSearch.value = '';
+  renderFontList();
+  fontList.querySelector('.fitem.active')?.scrollIntoView({ block: 'nearest' });
+  // Chargées au premier clic : l'API des polices locales exige une action de l'utilisateur.
+  if (!localFonts.length) {
+    localFonts = await FONTS.loadLocal();
+    if (!fontPop.hidden) renderFontList();
+  }
+}
+
+function closeFontPop() {
+  fontPop.hidden = true;
+}
+
+fontBtn.addEventListener('click', () => (fontPop.hidden ? openFontPop() : closeFontPop()));
+fontSearch.addEventListener('input', renderFontList);
+fontSearch.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeFontPop();
+    focusEditor();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    fontList.querySelector('.fitem')?.click();
+  }
+});
+
+tsize.addEventListener('input', () => {
+  if (tsize.value !== '') setText({ size: tsize.value });
+});
+tsize.addEventListener('blur', updateTextBar);
+tsize.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter' || e.key === 'Escape') {
+    e.preventDefault();
+    updateTextBar();
+    focusEditor();
+  }
+});
+
+function buildTextBar() {
+  $('#font-search-icon').innerHTML = ICONS.search;
+  fontBtn.insertAdjacentHTML('beforeend', ICONS.chevron);
+
+  const dn = $('#tsize-dn');
+  const up = $('#tsize-up');
+  dn.innerHTML = ICONS.minus;
+  up.innerHTML = ICONS.plus;
+  dn.addEventListener('click', () => bumpTextSize(-1));
+  up.addEventListener('click', () => bumpTextSize(1));
+
+  const styles = [
+    ['bold', '<b>B</b>', `Gras (${MOD}B)`],
+    ['italic', '<i>I</i>', `Italique (${MOD}I)`],
+    ['underline', '<u>U</u>', `Souligné (${MOD}U)`],
+  ];
+  for (const [k, html, title] of styles) {
+    const b = button('tbtn glyph', html, title, () => setText({ [k]: !state.text[k] }));
+    b.dataset.tstyle = k;
+    $('#tstyle').append(b);
+  }
+
+  const aligns = [
+    ['left', ICONS.alignLeft, 'Aligner à gauche'],
+    ['center', ICONS.alignCenter, 'Centrer'],
+    ['right', ICONS.alignRight, 'Aligner à droite'],
+  ];
+  for (const [k, icon, title] of aligns) {
+    const b = button('tbtn', icon, title, () => setText({ align: k }));
+    b.dataset.talign = k;
+    $('#talign').append(b);
+  }
+
+  for (const bg of TEXT_BGS) {
+    const b = button('tbtn bgbtn', `<span class="bgprev" data-bg="${bg.id}">A</span>`, bg.label, () =>
+      setText({ bg: bg.id })
+    );
+    b.dataset.tbg = bg.id;
+    $('#tbg').append(b);
+  }
+}
+
+function updateTextBar() {
+  const t = state.text;
+  const name = $('#font-name');
+  name.textContent = FONTS.labelOf(t.font);
+  name.style.fontFamily = FONTS.stackOf(t.font);
+  if (document.activeElement !== tsize) tsize.value = t.size;
+  for (const b of document.querySelectorAll('[data-tstyle]')) b.classList.toggle('active', !!t[b.dataset.tstyle]);
+  for (const b of document.querySelectorAll('[data-talign]')) b.classList.toggle('active', b.dataset.talign === t.align);
+  for (const b of document.querySelectorAll('[data-tbg]')) b.classList.toggle('active', b.dataset.tbg === t.bg);
+  textbar.style.setProperty('--c', state.color);
+  textbar.style.setProperty('--halo', contrastOf(state.color));
+  textbar.style.setProperty('--ink', contrastOf(state.color));
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!fontPop.hidden && !e.target.closest('.fontpick')) closeFontPop();
+});
 
 // ---------------------------------------------------------------------------
 // Puces d'info
@@ -469,6 +963,13 @@ function showHint() {
   hintTimer = setTimeout(() => hintEl.classList.remove('show'), 3200);
 }
 
+function showTextHint() {
+  hintEl.innerHTML = `Clique ou tape pour écrire · glisse un texte pour le déplacer · <kbd>Échap</kbd> valider · <kbd>${MOD}B</kbd> <kbd>${MOD}I</kbd> <kbd>${MOD}U</kbd>`;
+  hintEl.classList.add('show');
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 3600);
+}
+
 // ---------------------------------------------------------------------------
 // Clavier
 // ---------------------------------------------------------------------------
@@ -477,7 +978,31 @@ window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   const key = e.key.toLowerCase();
 
-  if (e.key === 'Escape') return api.exit();
+  if (e.key === 'Escape') {
+    if (!fontPop.hidden) return closeFontPop();
+    return api.exit();
+  }
+
+  if (state.tool === 'text') {
+    if (mod && (key === '=' || key === '+' || key === '-')) {
+      e.preventDefault();
+      return bumpTextSize(key === '-' ? -1 : 1);
+    }
+    // Outil Texte : taper une lettre commence un texte sous le pointeur.
+    if (!mod && !e.altKey && e.key.length === 1) {
+      e.preventDefault();
+      if (edit) {
+        // Le focus avait quitté l'éditeur : on y renvoie la frappe.
+        focusEditor();
+        caretToEnd();
+        document.execCommand('insertText', false, e.key);
+        return;
+      }
+      const onScreen = pointer.x >= 0 && pointer.y >= 0 && pointer.x < W && pointer.y < H;
+      openEditor(onScreen ? pointer : { x: W / 2 - 120, y: H / 3 }, -1, e.key);
+      return;
+    }
+  }
 
   if (mod && (key === 'z' || key === 'y')) {
     e.preventDefault();
@@ -523,6 +1048,12 @@ window.addEventListener('keyup', (e) => {
 function applySettings(s) {
   settings = s || settings;
   stage.classList.toggle('top', settings.toolbarPosition === 'top');
+  // Pendant la frappe, le style affiché peut être celui du texte modifié : on n'y touche pas.
+  if (edit) return;
+  state.text = Object.fromEntries(
+    Object.entries(TEXT_KEYS).map(([k, sk]) => [k, settings[sk] ?? state.text[k]])
+  );
+  state.text.size = clampTextSize(state.text.size);
   setState(
     {
       tool: settings.tool || state.tool,
@@ -535,9 +1066,15 @@ function applySettings(s) {
 
 api.onSettings(applySettings);
 
-api.onMode((m, s, insets) => {
+api.onMode((m, s, insets, opts) => {
+  if (m !== 'draw') {
+    commitEditor();
+    closeFontPop();
+    drag = null;
+  }
   mode = m;
   if (s) applySettings(s);
+  if (m === 'draw' && opts && opts.tool) setState({ tool: opts.tool });
   if (insets) {
     stage.style.setProperty('--inset-top', `${insets.top}px`);
     stage.style.setProperty('--inset-bottom', `${insets.bottom}px`);
@@ -550,7 +1087,7 @@ api.onMode((m, s, insets) => {
     bar.style.animation = '';
     overUI = false;
     updateCursorStyle();
-    if (settings.showHints) showHint();
+    if (settings.showHints) (state.tool === 'text' ? showTextHint : showHint)();
     window.focus();
   } else {
     current = null;
@@ -565,5 +1102,6 @@ api.onMode((m, s, insets) => {
 api.onClear(resetAll);
 
 buildBar();
+buildTextBar();
 resize();
 api.getSettings().then(applySettings);

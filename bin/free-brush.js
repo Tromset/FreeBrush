@@ -2,6 +2,7 @@
 // Commande `freebrush` (alias `free-brush`) : lance FreeBrush en arrière-plan (le terminal reste libre).
 //   freebrush            lance l'app (ou ouvre les réglages si elle tourne déjà)
 //   freebrush draw       bascule le mode dessin
+//   freebrush write      ouvre le mode dessin sur l'outil Texte
 //   freebrush clear      efface les dessins
 //   freebrush quit       quitte l'app
 //   freebrush update     met à jour le code et FreeBrush.app (voir bin/update.js)
@@ -21,6 +22,7 @@ if (args.includes('-h') || args.includes('--help')) {
 Usage :
   freebrush                 lancer l'app (ou ouvrir les réglages)
   freebrush draw            activer / désactiver le mode dessin
+  freebrush write           écrire sur l'écran (outil Texte)
   freebrush clear           effacer les dessins
   freebrush quit            quitter l'app
   freebrush update          mettre à jour le code et FreeBrush.app
@@ -90,7 +92,9 @@ if (foreground) {
   const msg =
     cmd === 'draw'
       ? 'mode dessin basculé'
-      : cmd === 'clear'
+      : cmd === 'write'
+        ? 'outil Texte prêt, tape ton texte'
+        : cmd === 'clear'
         ? 'dessins effacés'
         : cmd === 'quit'
           ? 'fermeture'

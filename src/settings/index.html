@@ -109,6 +109,57 @@
           </div>
         </div>
 
+        <div class="group-title">Texte</div>
+        <div class="card">
+          <div class="text-preview" id="text-preview">Écris sur ton écran</div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Police</div>
+              <div class="desc">Les polices installées sont aussi dans la barre Texte du mode dessin.</div>
+            </div>
+            <select class="select" id="text-font"></select>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Taille</div>
+              <div class="desc"><span id="text-size-value"></span> px</div>
+            </div>
+            <input type="range" id="text-size" min="8" max="200" step="1" />
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Style</div>
+            </div>
+            <div class="segmented toggles">
+              <button data-toggle="textBold" title="Gras"><b>B</b></button>
+              <button data-toggle="textItalic" title="Italique"><i>I</i></button>
+              <button data-toggle="textUnderline" title="Souligné"><u>U</u></button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Alignement</div>
+            </div>
+            <div class="segmented" data-setting="textAlign">
+              <button data-value="left">Gauche</button>
+              <button data-value="center">Centre</button>
+              <button data-value="right">Droite</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Fond</div>
+              <div class="desc">Le contour garde le texte lisible sur n’importe quelle fenêtre.</div>
+            </div>
+            <div class="segmented" data-setting="textBg">
+              <button data-value="none">Aucun</button>
+              <button data-value="halo">Contour</button>
+              <button data-value="soft">Léger</button>
+              <button data-value="fill">Plein</button>
+            </div>
+          </div>
+        </div>
+
         <div class="group-title">Comportement</div>
         <div class="card">
           <div class="row">
@@ -145,6 +196,8 @@
         <h1>Raccourcis</h1>
         <div class="group-title">Pendant le mode dessin</div>
         <div class="card keys" id="keys-list"></div>
+        <div class="group-title">Outil Texte</div>
+        <div class="card keys" id="text-keys-list"></div>
       </section>
 
       <!-- À propos -->
@@ -177,6 +230,7 @@
     </main>
 
     <script src="../shared/icons.js"></script>
+    <script src="../shared/fonts.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>

@@ -271,3 +271,233 @@ body.drawing .scard {
 #hint:not(.show) {
   position: absolute;
 }
+
+/* ---------------- Texte ---------------- */
+body.drawing.text-tool {
+  cursor: text;
+}
+body.drawing.text-tool.over-text {
+  cursor: move;
+}
+
+/* Bloc éditable : mêmes mesures que le rendu canvas (police, interligne, marge). */
+#text-editor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  margin: 0;
+  min-width: 2px;
+  white-space: pre;
+  color: var(--ink);
+  caret-color: var(--c);
+  border-radius: var(--r);
+  outline: 1.5px dashed color-mix(in srgb, var(--color-logo-primary) 90%, transparent);
+  outline-offset: 3px;
+  cursor: text;
+  text-decoration-thickness: var(--ul);
+  text-underline-offset: var(--ul-off);
+  text-decoration-skip-ink: none;
+}
+#text-editor[hidden] {
+  display: none;
+}
+#text-editor[data-bg="soft"] {
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+}
+#text-editor[data-bg="fill"] {
+  background: var(--c);
+  caret-color: var(--ink);
+}
+#text-editor[data-bg="halo"] {
+  -webkit-text-stroke: var(--halo-w) var(--halo);
+  paint-order: stroke fill;
+}
+#text-editor.empty::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  left: var(--pad);
+  top: var(--pad);
+  opacity: 0.45;
+  pointer-events: none;
+  -webkit-text-stroke: 0;
+}
+
+#textbar {
+  position: relative;
+  display: none;
+}
+body.drawing.text-tool #textbar {
+  display: flex;
+  animation: scard-pop 460ms var(--ease-pop);
+}
+
+.tbtn.sm {
+  width: 26px;
+  height: 26px;
+}
+.tbtn.sm svg.icon {
+  width: 14px;
+  height: 14px;
+}
+.tbtn.glyph {
+  font-size: 15px;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+/* Sélecteur de police */
+.fontpick {
+  position: relative;
+}
+.fbtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  max-width: 170px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--s-hair);
+  color: var(--color-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.fbtn:hover {
+  background: color-mix(in srgb, var(--color-mid-gray) 18%, transparent);
+}
+#font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fbtn svg.icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--s-muted);
+}
+
+.fpop {
+  position: absolute;
+  left: -10px;
+  bottom: calc(100% + 14px);
+  width: 280px;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-card);
+  background: var(--color-background);
+  border: 1px solid var(--s-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  animation: scard-pop 260ms var(--ease-pop);
+}
+.fpop[hidden] {
+  display: none;
+}
+.ov-stage.top .fpop {
+  bottom: auto;
+  top: calc(100% + 14px);
+}
+.fsearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--s-border);
+  color: var(--s-muted);
+}
+.fsearch svg.icon {
+  width: 15px;
+  height: 15px;
+}
+.fsearch input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--color-text);
+}
+.flist {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+}
+.fhead {
+  padding: 8px 10px 4px;
+  font-size: var(--text-tag);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--s-faint);
+}
+.fitem {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 17px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
+}
+.fitem:hover {
+  background: var(--s-hair);
+}
+.fitem.active {
+  background: color-mix(in srgb, var(--color-logo-primary) 45%, transparent);
+}
+
+/* Taille */
+.stepper input {
+  width: 44px;
+  height: 28px;
+  border: 1px solid var(--s-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  -moz-appearance: textfield;
+}
+.stepper input:focus {
+  border-color: var(--color-logo-primary);
+}
+.stepper input::-webkit-inner-spin-button,
+.stepper input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Aperçu des fonds : un « A » dans la couleur courante */
+.bgprev {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--c);
+}
+.bgprev[data-bg="halo"] {
+  -webkit-text-stroke: 3px var(--halo);
+  paint-order: stroke fill;
+  background: var(--s-hair);
+}
+.bgprev[data-bg="soft"] {
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+}
+.bgprev[data-bg="fill"] {
+  background: var(--c);
+  color: var(--ink);
+}
