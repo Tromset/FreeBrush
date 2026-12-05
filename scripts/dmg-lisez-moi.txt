@@ -8,8 +8,17 @@ Si macOS refuse de l'ouvrir (« Apple ne peut pas vérifier… ») :
 FreeBrush n'est pas signée avec un compte développeur Apple payant, donc macOS
 la bloque à la première ouverture. Pour l'autoriser :
 
-  • Ouvre Réglages Système → Confidentialité et sécurité.
-  • Descends jusqu'au message sur FreeBrush et clique « Ouvrir quand même ».
+Le plus simple (macOS 12 Monterey) :
+
+  • Dans le dossier Applications, fais un clic droit (ou Control + clic) sur
+    FreeBrush, choisis « Ouvrir », puis « Ouvrir » dans la fenêtre qui suit.
+
+Sinon, par les réglages :
+
+  • macOS 12 Monterey : Préférences Système → Sécurité et confidentialité →
+    onglet Général, puis « Ouvrir quand même ».
+  • macOS 13 et plus : Réglages Système → Confidentialité et sécurité,
+    descends jusqu'au message sur FreeBrush et clique « Ouvrir quand même ».
   • Confirme avec ton mot de passe.
 
 Si macOS dit que l'app est « endommagée », ouvre le Terminal et tape :
@@ -17,6 +26,8 @@ Si macOS dit que l'app est « endommagée », ouvre le Terminal et tape :
   xattr -dr com.apple.quarantine /Applications/FreeBrush.app
 
 puis relance FreeBrush. Ça n'est à faire qu'une fois.
+
+FreeBrush fonctionne à partir de macOS 12 (Monterey), sur Mac Intel et Apple Silicon.
 
 FreeBrush vit dans la barre de menus (icône pinceau).
 Raccourci pour dessiner : Control + Maj + D.

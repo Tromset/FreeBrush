@@ -23,6 +23,15 @@ ARCH="$(uname -m)"
 OUT="dist/FreeBrush-darwin-$ARCH"
 APP="$OUT/FreeBrush.app"
 
+# FreeBrush doit tourner sur macOS 12.7.8 (Monterey) : Electron 44 et plus exige macOS 13.
+# On refuse de compiler une app qui ne s'ouvrirait pas sur Monterey.
+ELECTRON_MAJOR="$(node -p "require('electron/package.json').version.split('.')[0]")"
+if [ "$ELECTRON_MAJOR" -ge 44 ]; then
+  echo "✖ Electron $ELECTRON_MAJOR exige macOS 13 : FreeBrush ne s'ouvrirait plus sur Monterey." >&2
+  echo "  Garde Electron 43 dans package.json (\"electron\": \"~43.9.1\") puis relance npm install." >&2
+  exit 1
+fi
+
 echo "✦ Icône"
 npx electron scripts/make-icon.js >/dev/null
 ICONSET="build/FreeBrush.iconset"
@@ -61,7 +70,8 @@ xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep "$APP"
 
-echo "✦ Prêt : $APP ($(du -sh "$APP" | cut -f1))"
+MIN_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist" 2>/dev/null || echo '?')"
+echo "✦ Prêt : $APP ($(du -sh "$APP" | cut -f1), macOS $MIN_OS minimum)"
 
 if [ "$INSTALL" = 1 ]; then
   pkill -f "FreeBrush.app/Contents/MacOS/FreeBrush" 2>/dev/null || true
