@@ -7,17 +7,20 @@ Dessine, surligne et annote directement sur ton écran. L'interface reprend la D
 ```bash
 npm install      # une seule fois
 npm start        # premier lancement
-npm link         # une seule fois : installe la commande `free-brush`
+npm link         # une seule fois : installe la commande `freebrush`
 ```
 
-Ensuite, depuis n'importe quel terminal :
+Ensuite, depuis n'importe quel terminal (`free-brush` marche aussi) :
 
-| Commande            | Effet                                              |
-| ------------------- | -------------------------------------------------- |
-| `free-brush`        | lance l'app (ou ouvre les réglages si elle tourne) |
-| `free-brush draw`   | active / désactive le mode dessin                  |
-| `free-brush clear`  | efface les dessins                                 |
-| `free-brush quit`   | quitte l'app                                       |
+| Commande                  | Effet                                                   |
+| ------------------------- | ------------------------------------------------------- |
+| `freebrush`               | lance l'app (ou ouvre les réglages si elle tourne)      |
+| `freebrush draw`          | active / désactive le mode dessin                       |
+| `freebrush clear`         | efface les dessins                                      |
+| `freebrush quit`          | quitte l'app                                            |
+| `freebrush update`        | met à jour le code **et** FreeBrush.app, puis la relance |
+| `freebrush update --check`| dit s'il y a une mise à jour, sans rien installer       |
+| `freebrush --version`     | version du code et de l'app installée                   |
 
 FreeBrush vit dans la barre de menus (icône pinceau). Fermer la fenêtre ne quitte pas l'app.
 
@@ -28,7 +31,26 @@ npm run build           # → dist/FreeBrush-darwin-arm64/FreeBrush.app
 npm run build:install   # compile puis installe dans /Applications
 ```
 
-Quand `/Applications/FreeBrush.app` existe, la commande `free-brush` lance l'app installée. `free-brush --dev` force le lancement des sources. Après une modification du code, relance `npm run build:install`.
+Quand `/Applications/FreeBrush.app` existe, la commande `freebrush` lance l'app installée. `freebrush --dev` force le lancement des sources. Après une modification du code, relance `npm run build:install`.
+
+## Mettre à jour
+
+```bash
+freebrush update
+```
+
+La commande, dans l'ordre :
+
+1. récupère les nouveautés du dépôt (`git pull`, tes modifications locales sont mises de côté puis réappliquées) ;
+2. relance `npm install` si les dépendances ont changé, et `npm link` si de nouvelles commandes sont apparues ;
+3. recompile `FreeBrush.app` et la réinstalle dans `/Applications`, seulement si elle n'est pas déjà à la dernière version ;
+4. relance FreeBrush si elle tournait.
+
+Options : `--check` (regarder sans installer), `--force` (recompiler l'app même si elle semble à jour), `--no-app` (mettre à jour le code seulement).
+
+Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Resources/freebrush-commit`) : c'est ce qui permet de savoir si elle est en retard.
+
+**La première fois**, la commande `update` n'existe pas encore chez toi : fais une fois `git pull && npm link` dans le dossier FreeBrush, puis `freebrush update`.
 
 L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Pour la distribuer à d'autres, il faudrait la signer avec un certificat Developer ID et la notariser.
 
@@ -57,6 +79,7 @@ Option **Garder les dessins en sortant** : après `Échap`, les traits restent a
 
 ```
 bin/free-brush.js     commande terminal (lance Electron en arrière-plan)
+bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
 src/main.js           process principal : raccourci global, overlay, barre de menus, réglages
 src/overlay/          calque transparent plein écran + barre d'outils
 src/settings/         fenêtre de réglages
