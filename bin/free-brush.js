@@ -6,6 +6,8 @@
 //   freebrush clear      efface les dessins
 //   freebrush quit       quitte l'app
 //   freebrush update     met à jour le code et FreeBrush.app (voir bin/update.js)
+//   freebrush dmg        crée un .dmg à partager et l'affiche dans le Finder
+//   freebrush dir        affiche le dossier du code (cd "$(freebrush dir)")
 //   freebrush --version  affiche la version du code et de l'app installée
 //   freebrush --foreground   garde l'app attachée au terminal (logs)
 //   freebrush --dev          lance les sources même si FreeBrush.app est installée
@@ -29,6 +31,9 @@ Usage :
   freebrush update --check  voir s'il y a une mise à jour, sans l'installer
   freebrush update --force  recompiler l'app même si elle semble à jour
   freebrush update --no-app mettre à jour le code sans recompiler l'app
+  freebrush dmg             créer un .dmg à partager (tous les Mac)
+  freebrush dmg --native    .dmg pour ce type de Mac seulement (plus léger)
+  freebrush dir             afficher le dossier du code
   freebrush --version       afficher la version installée
   freebrush --foreground    rester attaché au terminal
   freebrush --dev           lancer les sources au lieu de l'app installée`);
@@ -37,6 +42,32 @@ Usage :
 
 if (args[0] === 'update') {
   require('./update')(args.slice(1));
+  process.exit(0);
+}
+
+if (args[0] === 'dir') {
+  console.log(path.join(__dirname, '..'));
+  process.exit(0);
+}
+
+if (args[0] === 'dmg') {
+  if (process.platform !== 'darwin') {
+    console.error('✖ Le .dmg ne peut être créé que sur un Mac.');
+    process.exit(1);
+  }
+  const { spawnSync } = require('node:child_process');
+  const root = path.join(__dirname, '..');
+  const native = args.includes('--native');
+  const buildArgs = [path.join(root, 'scripts', 'build-mac.sh'), '--dmg'];
+  if (!native) buildArgs.push('--universal');
+  const r = spawnSync('bash', buildArgs, { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0) {
+    console.error('✖ La création du .dmg a échoué : envoie le message ci-dessus à Jarvis.');
+    process.exit(1);
+  }
+  const arch = native ? (process.arch === 'arm64' ? 'arm64' : 'x64') : 'universal';
+  const dmg = path.join(root, 'dist', `FreeBrush-${require('../package.json').version}-${arch}.dmg`);
+  if (fs.existsSync(dmg)) spawnSync('open', ['-R', dmg]); // le montre dans le Finder
   process.exit(0);
 }
 
