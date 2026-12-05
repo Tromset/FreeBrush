@@ -1,1 +1,1 @@
-# Free-Brush
+# FreeBrush
