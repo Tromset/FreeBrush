@@ -2,3 +2,7 @@ node_modules/
 dist/
 build/
 .DS_Store
+
+# Raccourcis Finder (glisser un fichier sur la page GitHub crée ce genre de lien)
+*.fileloc
+*.dmg
