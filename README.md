@@ -2,6 +2,13 @@
 
 Dessine, surligne et annote directement sur ton écran. L'interface reprend la DA de [Handy](https://handy.computer) : palette rose `#faa2ca` / prune `#382731`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
 
+## Compatibilité
+
+FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.8, sur Mac Intel et Apple Silicon.
+
+- Electron reste en version **43** (`"electron": "~43.9.1"`). Electron 44 et plus exige macOS 13 (Ventura) : la compilation refuse de partir si quelqu'un monte la version.
+- Node.js : prends la version **22 LTS**. Node 24 et plus exige macOS 13.5 et ne s'installe pas sur Monterey.
+
 ## Lancer
 
 ```bash
@@ -66,7 +73,7 @@ freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou 
 
 Le `.dmg` contient l'app, un raccourci vers **Applications** (on glisse l'une sur l'autre) et une notice « Si macOS bloque l'ouverture ».
 
-L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Sur un autre Mac, macOS bloque donc la première ouverture : il faut cliquer « Ouvrir quand même » dans **Réglages Système → Confidentialité et sécurité** (la notice du `.dmg` l'explique). Pour supprimer cet avertissement, il faudrait signer l'app avec un certificat Developer ID (compte Apple Developer, 99 $/an) et la notariser.
+L'app est signée « ad hoc » (signature locale, sans compte développeur Apple) : elle tourne sur ce Mac. Sur un autre Mac, macOS bloque donc la première ouverture. Sur Monterey, le plus simple est un clic droit sur l'app → **Ouvrir** ; sinon « Ouvrir quand même » dans **Préférences Système → Sécurité et confidentialité → Général** (macOS 12) ou **Réglages Système → Confidentialité et sécurité** (macOS 13 et plus). La notice du `.dmg` l'explique. Pour supprimer cet avertissement, il faudrait signer l'app avec un certificat Developer ID (compte Apple Developer, 99 $/an) et la notariser.
 
 ## Mode dessin
 
