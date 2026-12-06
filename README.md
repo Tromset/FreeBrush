@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.1.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.2.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -83,7 +83,8 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 
 | Touche          | Action                                  |
 | --------------- | --------------------------------------- |
-| `V`             | sélection (voir plus bas)               |
+| `M`             | souris : cliquer et écrire dans les autres apps (voir plus bas) |
+| `V`             | sélection, icône en forme de mire (voir plus bas) |
 | `P`             | stylo                                   |
 | `H`             | surligneur                              |
 | `A`             | flèche                                  |
@@ -99,7 +100,16 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
 
-## Sélectionner, déplacer, redimensionner, supprimer
+## Mode souris
+
+L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans le quitter : les dessins et la barre d'outils restent à l'écran, mais les clics et la frappe vont aux apps en dessous. On peut cliquer dans une fenêtre, écrire dans un champ, faire défiler une page, puis reprendre l'annotation.
+
+- la barre d'outils reste cliquable : choisis un outil pour reprendre le dessin ;
+- le raccourci du mode dessin (**⌃⇧D** par défaut) reprend le dernier outil au lieu de quitter ; « Reprendre le dessin » est aussi dans la barre de menus ;
+- le liseré rose s'estompe tant que le mode souris est actif ;
+- le mode souris n'est pas mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
+
+## Sélectionner, déplacer, redimensionner, pivoter, supprimer
 
 Toutes les formes se reprennent après coup : traits, surlignages, flèches, rectangles, ellipses et textes.
 
@@ -117,13 +127,17 @@ Toutes les formes se reprennent après coup : traits, surlignages, flèches, rec
 | glisser dans le cadre         | déplace tout (`⇧` : seulement à l'horizontale ou à la verticale) |
 | `←` `↑` `→` `↓`               | déplace de 1 px (`⇧` : 10 px)                                   |
 | tirer une poignée             | redimensionne (`⇧` sur un coin : garde les proportions, `⌥` : depuis le centre) |
+| tirer la poignée ronde        | pivote autour du centre (`⇧` : par pas de 15°) ; l'angle s'affiche |
+| `⇧R` / `⌥⇧R`, ou le bouton ↻   | pivote d'un quart de tour (dans un sens ou dans l'autre)        |
 | extrémités d'une flèche seule | déplace la pointe ou la base (`⇧` : angle de 15°)               |
 | `⌫` / `Suppr`, ou la corbeille | supprime la sélection                                          |
 | `⌘D`                          | duplique la sélection                                           |
 | couleur `1`–`8`, épaisseur, `[` `]` | s'appliquent à tous les éléments sélectionnés             |
 | barre Texte                   | police, taille, gras, alignement, fond : appliqués à tous les textes sélectionnés |
 
-Une petite pilule au-dessus de la sélection rappelle le nombre d'éléments et offre **Dupliquer** et **Supprimer**. Redimensionner garde l'épaisseur des traits ; un texte grandit ou rapetisse avec sa police. Chaque modification s'annule d'un `⌘Z`.
+Une petite pilule sous la sélection (ou au-dessus, si la place manque) rappelle le nombre d'éléments et offre **Pivoter**, **Dupliquer** et **Supprimer**. Redimensionner garde l'épaisseur des traits ; un texte grandit ou rapetisse avec sa police. Chaque modification s'annule d'un `⌘Z`.
+
+Le cadre tourne avec la sélection : les poignées redimensionnent alors dans le sens de la forme, et une forme tournée seule retrouve son cadre incliné quand on la resélectionne. Rectangles, ellipses et textes gardent leur angle (un texte tourné se modifie tourné) ; traits, surlignages et flèches tournent point par point.
 
 `⌫` ne fait plus rien sans sélection : `C` efface tout.
 

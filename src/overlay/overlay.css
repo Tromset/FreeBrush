@@ -336,7 +336,17 @@ body.drawing.sel-text #textbar {
 
 /* ---------------- Sélection ---------------- */
 body.drawing.select-tool {
+  cursor: crosshair;
+}
+
+/* Mode souris : les clics traversent l'overlay (seule la barre les capte). Le liseré
+   s'estompe pour signaler qu'on n'est plus en train de dessiner. */
+body.drawing.mouse-tool {
   cursor: default;
+  background: transparent;
+}
+body.drawing.mouse-tool #frame {
+  opacity: 0.35;
 }
 
 /* Pilule posée au-dessus de la sélection : nombre d'éléments, dupliquer, supprimer. */
