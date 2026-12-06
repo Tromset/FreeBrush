@@ -1,6 +1,7 @@
 # Compile FreeBrush.app et le .dmg universel sur un vrai Mac, puis vérifie qu'il
 # s'ouvre bien à partir de macOS 12 (Monterey). Le .dmg est disponible dans les
-# artefacts du run ; sur un tag `v*`, il est aussi joint à la Release correspondante.
+# artefacts du run. Sur main, il est publié automatiquement dans la Release de la
+# version de package.json (créée si besoin) ; sur un tag `v*`, dans celle du tag.
 name: DMG macOS
 
 on:
@@ -45,11 +46,25 @@ jobs:
           path: dist/*.dmg
           compression-level: 0
 
-      - name: Joint le .dmg à la Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Sur un tag `v*` : la Release porte le nom du tag.
+      # Sur un push sur main : la Release porte la version de package.json
+      # (v1.0.1, etc.) et n'est créée que si elle n'existe pas encore. Il suffit
+      # donc d'augmenter "version" dans package.json pour publier une nouvelle Release.
+      - name: Publie le .dmg dans la Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            || gh release create "$GITHUB_REF_NAME" --title "FreeBrush ${GITHUB_REF_NAME#v}" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/*.dmg --clobber
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$(node -p "require('./package.json').version")"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "La Release $TAG existe déjà : rien à publier (augmente la version de package.json pour en créer une nouvelle)."
+              exit 0
+            fi
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --target "$GITHUB_SHA" --title "FreeBrush ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/*.dmg --clobber
+          echo "::notice::.dmg publié dans la Release $TAG"

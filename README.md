@@ -71,7 +71,7 @@ freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou 
 
 Ça marche depuis n'importe quel terminal. Depuis le dossier du code, `npm run build:dmg` et `npm run build:dmg:universal` font la même chose.
 
-Sans Mac sous la main, GitHub le compile aussi (workflow `.github/workflows/dmg.yml`, sur macOS 15 avec Node 22) : à chaque pull request et à chaque push sur `main`, le `.dmg` universel est dans les artefacts du run (onglet **Actions**) ; pousser un tag `v1.2.3` le joint à la Release du même nom. Le workflow échoue si l'app n'accepte plus macOS 12.
+Sans Mac sous la main, GitHub le compile aussi (workflow `.github/workflows/dmg.yml`, sur macOS 15 avec Node 22) : à chaque pull request et à chaque push sur `main`, le `.dmg` universel est dans les artefacts du run (onglet **Actions**). Sur `main`, il est aussi publié automatiquement dans la Release `v<version>` de `package.json`, créée si elle n'existe pas encore : pour sortir une nouvelle version, il suffit d'augmenter `version` dans `package.json` et de merger. Pousser un tag `v1.2.3` le joint aussi à la Release du même nom. Le workflow échoue si l'app n'accepte plus macOS 12.
 
 Le `.dmg` contient l'app, un raccourci vers **Applications** (on glisse l'une sur l'autre) et une notice « Si macOS bloque l'ouverture ».
 
