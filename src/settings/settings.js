@@ -270,6 +270,8 @@ const SELECT_KEYS_LIST = [
   ['move', 'Déplacer : glisser la sélection (⇧ : à l’horizontale ou à la verticale)', []],
   ['move', 'Déplacer au clavier (⇧ : 10 px)', ['←', '↑', '→', '↓']],
   ['scale', 'Redimensionner : tirer une poignée (⇧ : proportions, ⌥ : depuis le centre)', []],
+  ['rotate', 'Pivoter : tirer le rond au-dessus du cadre (⇧ : par pas de 15°)', []],
+  ['rotate', 'Pivoter d’un quart de tour (⌥ : dans l’autre sens)', ['⇧', 'R']],
   ['trash', 'Supprimer la sélection', ['⌫']],
   ['copy', 'Dupliquer la sélection', [MOD, 'D']],
   ['palette', 'Couleur, épaisseur, style de texte : s’appliquent à toute la sélection', []],

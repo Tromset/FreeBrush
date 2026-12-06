@@ -67,7 +67,8 @@ let overUI = false;
 let edit = null; // texte en cours de frappe
 let drag = null; // texte en cours de déplacement
 let selected = new Set(); // identifiants des éléments sélectionnés
-let gesture = null; // rectangle de sélection, déplacement ou redimensionnement en cours
+let gesture = null; // rectangle de sélection, déplacement, redimensionnement ou rotation en cours
+let selAngle = 0; // orientation du cadre de la sélection (radians)
 let mods = { shift: false, alt: false };
 let hoverCur = ''; // curseur système au survol de la sélection ('' : anneau du pinceau)
 let selHintShown = false;
@@ -167,16 +168,19 @@ function drawStroke(ctx, s) {
       break;
     }
     case 'rect': {
+      // from / to : rectangle avant rotation ; angle : rotation autour de son centre.
       const r = rectOf(s.from, s.to);
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      ctx.rotate(s.angle || 0);
       ctx.beginPath();
-      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
       ctx.stroke();
       break;
     }
     case 'ellipse': {
       const r = rectOf(s.from, s.to);
       ctx.beginPath();
-      ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, s.angle || 0, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
@@ -227,6 +231,13 @@ function drawText(ctx, s) {
   const L = layoutOf(s);
   const pad = padOf(s.size);
   ctx.save();
+  if (s.angle) {
+    // Rotation autour du centre du bloc, comme l'éditeur (transform-origin au centre).
+    const b = textBox(s);
+    ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+    ctx.rotate(s.angle);
+    ctx.translate(-(b.x + b.w / 2), -(b.y + b.h / 2));
+  }
   if (s.bg === 'soft' || s.bg === 'fill') {
     const b = textBox(s);
     ctx.globalAlpha = s.bg === 'soft' ? 0.22 : 1;
@@ -258,12 +269,22 @@ function drawText(ctx, s) {
   ctx.restore();
 }
 
+// Point p ramené dans le repère d'un texte tourné (même repère que textBox).
+function unrotateText(s, p) {
+  if (!s.angle) return p;
+  const b = textBox(s);
+  return rotatePoint(p, -s.angle, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+}
+
+function inTextBox(s, p, margin = 0) {
+  const q = unrotateText(s, p);
+  const b = textBox(s);
+  return q.x >= b.x - margin && q.x <= b.x + b.w + margin && q.y >= b.y - margin && q.y <= b.y + b.h + margin;
+}
+
 function textAt(p) {
   for (let i = strokes.length - 1; i >= 0; i--) {
-    const s = strokes[i];
-    if (s.tool !== 'text') continue;
-    const b = textBox(s);
-    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return i;
+    if (strokes[i].tool === 'text' && inTextBox(strokes[i], p)) return i;
   }
   return -1;
 }
@@ -310,6 +331,7 @@ function undo() {
   if (!undoStack.length) return;
   redoStack.push(strokes);
   strokes = undoStack.pop();
+  selAngle = frameAngleFor(selItems());
   commit();
 }
 
@@ -319,6 +341,7 @@ function redo() {
   if (!redoStack.length) return;
   undoStack.push(strokes);
   strokes = redoStack.pop();
+  selAngle = frameAngleFor(selItems());
   commit();
 }
 
@@ -334,6 +357,7 @@ function resetAll() {
   cancelEditor();
   drag = null;
   gesture = null;
+  selAngle = 0;
   strokes = [];
   undoStack = [];
   redoStack = [];
@@ -353,30 +377,39 @@ function segDist(p, a, b) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
+function rotatePoint(p, a, c) {
+  if (!a) return p;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const dx = p.x - c.x;
+  const dy = p.y - c.y;
+  return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+}
+
 function outlineOf(s) {
   switch (s.tool) {
     case 'arrow':
       return { pts: [s.from, s.to], closed: false };
-    case 'rect': {
+    case 'rect':
+    case 'ellipse': {
       const r = rectOf(s.from, s.to);
-      return {
-        pts: [
+      const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+      let pts;
+      if (s.tool === 'rect') {
+        pts = [
           { x: r.x, y: r.y },
           { x: r.x + r.w, y: r.y },
           { x: r.x + r.w, y: r.y + r.h },
           { x: r.x, y: r.y + r.h },
-        ],
-        closed: true,
-      };
-    }
-    case 'ellipse': {
-      const r = rectOf(s.from, s.to);
-      const pts = [];
-      for (let i = 0; i < 48; i++) {
-        const t = (i / 48) * Math.PI * 2;
-        pts.push({ x: r.x + r.w / 2 + Math.cos(t) * (r.w / 2), y: r.y + r.h / 2 + Math.sin(t) * (r.h / 2) });
+        ];
+      } else {
+        pts = [];
+        for (let i = 0; i < 48; i++) {
+          const t = (i / 48) * Math.PI * 2;
+          pts.push({ x: c.x + Math.cos(t) * (r.w / 2), y: c.y + Math.sin(t) * (r.h / 2) });
+        }
       }
-      return { pts, closed: true };
+      return { pts: pts.map((p) => rotatePoint(p, s.angle, c)), closed: true };
     }
     default:
       return { pts: s.points, closed: false };
@@ -384,10 +417,7 @@ function outlineOf(s) {
 }
 
 function hits(s, p, radius) {
-  if (s.tool === 'text') {
-    const b = textBox(s);
-    return p.x >= b.x - radius && p.x <= b.x + b.w + radius && p.y >= b.y - radius && p.y <= b.y + b.h + radius;
-  }
+  if (s.tool === 'text') return inTextBox(s, p, radius);
   const { pts, closed } = s.outline;
   const reach = radius + lineWidthOf(s) / 2;
   if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= reach;
@@ -437,54 +467,120 @@ function constrain(a, b, shift, tool) {
 // ---------------------------------------------------------------------------
 const ACCENT = '#da5893';
 const HANDLE = 9; // côté d'une poignée (px)
-const GRAB = 8; // tolérance autour d'une poignée
-const HANDLE_CURSORS = {
-  nw: 'nwse-resize',
-  se: 'nwse-resize',
-  ne: 'nesw-resize',
-  sw: 'nesw-resize',
-  n: 'ns-resize',
-  s: 'ns-resize',
-  e: 'ew-resize',
-  w: 'ew-resize',
-  from: 'crosshair',
-  to: 'crosshair',
-};
+const GRAB = 9; // tolérance autour d'une poignée
+const ROT_GAP = 26; // distance entre le cadre et la poignée de rotation
+const ROT_SNAP = Math.PI / 12; // ⇧ en tournant : pas de 15°
+const ROTATE_CURSOR = 'url(rotate-cursor.svg) 12 12, grab';
+const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+// Direction de chaque poignée depuis le centre du cadre (repère du cadre, y vers le bas).
+const HANDLE_DIRS = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: -3, n: -2, ne: -1 }; // en huitièmes de tour
+const ORIGIN = { x: 0, y: 0 };
 
 const isPath = (s) => s.tool === 'pen' || s.tool === 'highlighter';
+const isBox = (s) => s.tool === 'rect' || s.tool === 'ellipse';
 const selItems = () => strokes.filter((s) => selected.has(s.id));
 const selHasText = () => strokes.some((s) => s.tool === 'text' && selected.has(s.id));
 // Une flèche seule se règle par ses deux extrémités plutôt que par un cadre.
 const isLoneArrow = (items) => items.length === 1 && items[0].tool === 'arrow';
 
-// Boîte géométrique d'un élément (sans l'épaisseur du trait). Les éléments ne sont jamais
-// modifiés sur place : chaque changement crée un nouvel objet, le cache reste donc juste.
-const bboxCache = new WeakMap();
-function bboxOf(s) {
-  let b = bboxCache.get(s);
-  if (b) return b;
+// --- Angles et transformations affines ---
+function normAngle(a) {
+  a %= Math.PI * 2;
+  if (a <= -Math.PI) a += Math.PI * 2;
+  else if (a > Math.PI) a -= Math.PI * 2;
+  return a;
+}
+// Rectangles et ellipses sont symétriques : parmi a et a + 180°, garde le plus proche de ref.
+function nearHalfTurn(a, ref) {
+  let d = normAngle(a - ref);
+  if (d > Math.PI / 2) d -= Math.PI;
+  else if (d < -Math.PI / 2) d += Math.PI;
+  return normAngle(ref + d);
+}
+const deg = (a) => Math.round((a * 180) / Math.PI);
+
+// Matrice [a, b, c, d, e, f] : (x, y) → (a·x + c·y + e, b·x + d·y + f), comme le canvas.
+const apply = (M, p) => ({ x: M[0] * p.x + M[2] * p.y + M[4], y: M[1] * p.x + M[3] * p.y + M[5] });
+const applyVec = (M, v) => ({ x: M[0] * v.x + M[2] * v.y, y: M[1] * v.x + M[3] * v.y });
+// compose(A, B) : B d'abord, puis A.
+const compose = (A, B) => [
+  A[0] * B[0] + A[2] * B[1],
+  A[1] * B[0] + A[3] * B[1],
+  A[0] * B[2] + A[2] * B[3],
+  A[1] * B[2] + A[3] * B[3],
+  A[0] * B[4] + A[2] * B[5] + A[4],
+  A[1] * B[4] + A[3] * B[5] + A[5],
+];
+const translation = (dx, dy) => [1, 0, 0, 1, dx, dy];
+function rotationAround(a, c) {
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return [cos, sin, -sin, cos, c.x - cos * c.x + sin * c.y, c.y - sin * c.x - cos * c.y];
+}
+const scalingAround = (sx, sy, c) => [sx, 0, 0, sy, c.x - sx * c.x, c.y - sy * c.y];
+
+// Le cadre de la sélection peut être tourné de selAngle : « local » = repère du cadre.
+const toLocal = (p, a = selAngle) => rotatePoint(p, -a, ORIGIN);
+const toWorld = (p, a = selAngle) => rotatePoint(p, a, ORIGIN);
+
+// --- Géométrie des éléments ---
+// Points qui enveloppent un élément (coins d'un texte ou d'un rectangle tournés, etc.).
+// Les éléments ne sont jamais modifiés sur place : chaque changement crée un nouvel objet,
+// les caches restent donc justes.
+const hullCache = new WeakMap();
+function hullOf(s) {
+  let h = hullCache.get(s);
+  if (h) return h;
   if (s.tool === 'text') {
-    const t = textBox(s);
-    b = { x0: t.x, y0: t.y, x1: t.x + t.w, y1: t.y + t.h };
+    const b = textBox(s);
+    const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    h = [
+      { x: b.x, y: b.y },
+      { x: b.x + b.w, y: b.y },
+      { x: b.x + b.w, y: b.y + b.h },
+      { x: b.x, y: b.y + b.h },
+    ].map((p) => rotatePoint(p, s.angle, c));
+  } else if (isPath(s)) {
+    h = s.points;
+  } else if (s.tool === 'arrow') {
+    h = [s.from, s.to];
   } else {
-    b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (const p of isPath(s) ? s.points : [s.from, s.to]) {
-      b.x0 = Math.min(b.x0, p.x);
-      b.y0 = Math.min(b.y0, p.y);
-      b.x1 = Math.max(b.x1, p.x);
-      b.y1 = Math.max(b.y1, p.y);
-    }
+    h = (s.outline || outlineOf(s)).pts;
   }
-  bboxCache.set(s, b);
-  return b;
+  hullCache.set(s, h);
+  return h;
 }
 
-// G : boîte des éléments ; F : cadre affiché, G élargi de la moitié du trait le plus épais.
-function frameOf(items) {
+// Boîte d'un élément dans un repère tourné de a (sans l'épaisseur du trait).
+const boxCache = new WeakMap();
+function boxIn(s, a = 0) {
+  let byAngle = boxCache.get(s);
+  if (!byAngle) boxCache.set(s, (byAngle = new Map()));
+  let b = byAngle.get(a);
+  if (b) return b;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const p of hullOf(s)) {
+    const x = p.x * cos + p.y * sin;
+    const y = -p.x * sin + p.y * cos;
+    b.x0 = Math.min(b.x0, x);
+    b.y0 = Math.min(b.y0, y);
+    b.x1 = Math.max(b.x1, x);
+    b.y1 = Math.max(b.y1, y);
+  }
+  byAngle.set(a, b);
+  return b;
+}
+const bboxOf = (s) => boxIn(s, 0);
+
+// Dans le repère du cadre : G = boîte des éléments ; F = cadre affiché, G élargi de la
+// moitié du trait le plus épais.
+function frameOf(items, a = selAngle) {
   const G = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   let m = 0;
   for (const s of items) {
-    const b = bboxOf(s);
+    const b = boxIn(s, a);
     G.x0 = Math.min(G.x0, b.x0);
     G.y0 = Math.min(G.y0, b.y0);
     G.x1 = Math.max(G.x1, b.x1);
@@ -495,6 +591,12 @@ function frameOf(items) {
   return { G, m, F: { x: G.x0 - m, y: G.y0 - m, w: G.x1 - G.x0 + 2 * m, h: G.y1 - G.y0 + 2 * m } };
 }
 
+// Orientation du cadre quand la sélection change : celle de la forme si elle est seule.
+function frameAngleFor(items) {
+  return items.length === 1 && (isBox(items[0]) || items[0].tool === 'text') ? items[0].angle || 0 : 0;
+}
+
+// Poignées : x / y à l'écran, lx / ly dans le repère du cadre.
 function handlesOf(items) {
   if (!items.length) return [];
   if (isLoneArrow(items)) {
@@ -509,18 +611,31 @@ function handlesOf(items) {
   const [t, m, b] = [F.y, F.y + F.h / 2, F.y + F.h];
   // Les coins d'abord : ils gagnent quand les poignées se chevauchent.
   const hs = [
-    { id: 'nw', x: l, y: t },
-    { id: 'ne', x: r, y: t },
-    { id: 'se', x: r, y: b },
-    { id: 'sw', x: l, y: b },
+    { id: 'nw', lx: l, ly: t },
+    { id: 'ne', lx: r, ly: t },
+    { id: 'se', lx: r, ly: b },
+    { id: 'sw', lx: l, ly: b },
   ];
-  if (F.w >= 40) hs.push({ id: 'n', x: c, y: t }, { id: 's', x: c, y: b });
-  if (F.h >= 40) hs.push({ id: 'e', x: r, y: m }, { id: 'w', x: l, y: m });
-  return hs;
+  if (F.w >= 40) hs.push({ id: 'n', lx: c, ly: t }, { id: 's', lx: c, ly: b });
+  if (F.h >= 40) hs.push({ id: 'e', lx: r, ly: m }, { id: 'w', lx: l, ly: m });
+  // Poignée de rotation au-dessus du cadre, ou en dessous si elle sortirait de l'écran.
+  let rot = { id: 'rot', lx: c, ly: t - ROT_GAP, bx: c, by: t };
+  const w = toWorld({ x: rot.lx, y: rot.ly });
+  if (w.x < 8 || w.y < 8 || w.x > W - 8 || w.y > H - 8) rot = { id: 'rot', lx: c, ly: b + ROT_GAP, bx: c, by: b };
+  hs.push(rot);
+  return hs.map((h) => ({ ...h, ...toWorld({ x: h.lx, y: h.ly }) }));
 }
 
 function handleAt(p) {
-  return handlesOf(selItems()).find((h) => Math.abs(p.x - h.x) <= GRAB && Math.abs(p.y - h.y) <= GRAB) || null;
+  return handlesOf(selItems()).find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= GRAB) || null;
+}
+
+function handleCursor(id) {
+  if (id === 'from' || id === 'to') return 'crosshair';
+  if (id === 'rot') return ROTATE_CURSOR;
+  // Le curseur suit l'orientation du cadre.
+  const i = Math.round(HANDLE_DIRS[id] + selAngle / (Math.PI / 4));
+  return RESIZE_CURSORS[((i % 4) + 4) % 4];
 }
 
 // Le point tombe-t-il dans le cadre de la sélection ?
@@ -529,7 +644,8 @@ function onSelection(p) {
   if (!items.length) return false;
   if (isLoneArrow(items)) return hits(items[0], p, 8);
   const { F } = frameOf(items);
-  return p.x >= F.x && p.x <= F.x + F.w && p.y >= F.y && p.y <= F.y + F.h;
+  const q = toLocal(p);
+  return q.x >= F.x && q.x <= F.x + F.w && q.y >= F.y && q.y <= F.y + F.h;
 }
 
 // Élément sous le pointeur : d'abord les traits (le plus récent gagne), puis l'intérieur
@@ -539,13 +655,14 @@ function itemAt(p) {
   let best = null;
   let area = Infinity;
   for (const s of strokes) {
-    if (s.tool !== 'rect' && s.tool !== 'ellipse') continue;
+    if (!isBox(s)) continue;
     const r = rectOf(s.from, s.to);
-    let inside = p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    const q = rotatePoint(p, -(s.angle || 0), { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    let inside = q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h;
     if (inside && s.tool === 'ellipse') {
       const rx = r.w / 2;
       const ry = r.h / 2;
-      inside = rx > 0 && ry > 0 && ((p.x - r.x - rx) / rx) ** 2 + ((p.y - r.y - ry) / ry) ** 2 <= 1;
+      inside = rx > 0 && ry > 0 && ((q.x - r.x - rx) / rx) ** 2 + ((q.y - r.y - ry) / ry) ** 2 <= 1;
     }
     if (inside && r.w * r.h < area) {
       best = s;
@@ -584,13 +701,17 @@ function segHitsRect(a, b, r) {
 }
 
 // Un élément est pris dès que le rectangle touche son tracé (un rectangle tracé à
-// l'intérieur d'une grande forme vide ne la prend pas).
+// l'intérieur d'une grande forme vide ne la prend pas ; un texte, si).
 function inMarquee(s, r) {
   const pad = s.tool === 'text' ? 0 : lineWidthOf(s) / 2;
   const R = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
   const b = bboxOf(s);
   if (b.x1 < R.x || b.x0 > R.x + R.w || b.y1 < R.y || b.y0 > R.y + R.h) return false;
-  if (s.tool === 'text') return true;
+  if (s.tool === 'text') {
+    if (!s.angle || inTextBox(s, { x: r.x + r.w / 2, y: r.y + r.h / 2 })) return true;
+    const h = hullOf(s);
+    return h.some((p, i) => segHitsRect(p, h[(i + 1) % 4], R));
+  }
   const { pts, closed } = s.outline;
   if (pts.length === 1) return true;
   const n = closed ? pts.length : pts.length - 1;
@@ -599,31 +720,49 @@ function inMarquee(s, r) {
 }
 
 // --- Transformations (toujours vers un nouvel objet) ---
-function reshaped(s, map) {
-  const n = { ...s, points: s.points && s.points.map(map), from: s.from && map(s.from), to: s.to && map(s.to) };
+// M : matrice affine. k : facteur appliqué à la taille d'un texte. turn : rotation exacte
+// (en radians) quand M est une rotation, pour que l'angle des formes reste propre.
+// L'épaisseur des traits ne change jamais.
+function transformed(s, M, { k = 1, turn = null } = {}) {
+  if (s.tool === 'text') {
+    const b = textBox(s);
+    const c = apply(M, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
+    const n = { ...s };
+    if (turn !== null) n.angle = normAngle((s.angle || 0) + turn);
+    if (k !== 1) {
+      n.size = clampTextSize(s.size * k);
+      n.layout = undefined;
+    }
+    // Le texte garde son centre : il grandit et tourne autour de lui.
+    const nb = textBox(n);
+    const pad = padOf(n.size);
+    n.x = c.x - nb.w / 2 + pad;
+    n.y = c.y - nb.h / 2 + pad;
+    return n;
+  }
+  if (isBox(s)) {
+    // Rectangle / ellipse : centre, deux demi-axes et un angle. Les axes passent par M ;
+    // si M les déforme (forme tournée étirée de biais), la surface est conservée.
+    const r = rectOf(s.from, s.to);
+    const a = s.angle || 0;
+    const c = apply(M, { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    const u = applyVec(M, { x: (Math.cos(a) * r.w) / 2, y: (Math.sin(a) * r.w) / 2 });
+    const v = applyVec(M, { x: (-Math.sin(a) * r.h) / 2, y: (Math.cos(a) * r.h) / 2 });
+    const hw = Math.hypot(u.x, u.y);
+    const hh = hw > 1e-9 ? Math.abs(u.x * v.y - u.y * v.x) / hw : Math.hypot(v.x, v.y);
+    let angle = a;
+    if (turn !== null) angle = normAngle(a + turn);
+    else if (hw > 1e-9) angle = nearHalfTurn(Math.atan2(u.y, u.x), a);
+    const n = { ...s, from: { x: c.x - hw, y: c.y - hh }, to: { x: c.x + hw, y: c.y + hh }, angle };
+    n.outline = outlineOf(n);
+    return n;
+  }
+  const n = { ...s, points: s.points && s.points.map((p) => apply(M, p)), from: apply(M, s.from), to: apply(M, s.to) };
   n.outline = outlineOf(n);
   return n;
 }
 
-function translated(s, dx, dy) {
-  if (s.tool === 'text') return { ...s, x: s.x + dx, y: s.y + dy };
-  return reshaped(s, (p) => ({ x: p.x + dx, y: p.y + dy }));
-}
-
-// Mise à l'échelle autour de (ax, ay). L'épaisseur des traits ne change pas ; un texte
-// garde ses proportions : sa taille est multipliée par k et il reste centré au même endroit.
-function scaled(s, ax, ay, sx, sy, k) {
-  const map = (p) => ({ x: ax + (p.x - ax) * sx, y: ay + (p.y - ay) * sy });
-  if (s.tool !== 'text') return reshaped(s, map);
-  const b = textBox(s);
-  const c = map({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
-  const n = { ...s, size: clampTextSize(s.size * k), layout: undefined };
-  const nb = textBox(n);
-  const pad = padOf(n.size);
-  n.x = c.x - nb.w / 2 + pad;
-  n.y = c.y - nb.h / 2 + pad;
-  return n;
-}
+const translated = (s, dx, dy) => transformed(s, translation(dx, dy));
 
 function textPatched(s, patch) {
   if (s.tool !== 'text' || Object.keys(patch).every((k) => s[k] === patch[k])) return s;
@@ -659,6 +798,7 @@ function setSelection(ids) {
   const next = new Set(ids);
   if (next.size === selected.size && [...next].every((id) => selected.has(id))) return;
   selected = next;
+  selAngle = frameAngleFor(selItems());
   selectionChanged();
 }
 
@@ -710,10 +850,12 @@ function duplicateSelection() {
   const items = selItems();
   if (!items.length) return;
   const prev = strokes;
+  const a = selAngle;
   const copies = items.map((s) => ({ ...translated(s, 16, 16), id: newId() }));
   strokes = strokes.concat(copies);
   pushHistory(prev);
   setSelection(copies.map((s) => s.id));
+  selAngle = a; // les copies gardent l'orientation du cadre
   commit();
 }
 
@@ -724,7 +866,25 @@ function selectAll() {
   updateHover();
 }
 
-// --- Gestes : rectangle de sélection, déplacement, redimensionnement ---
+// Centre de rotation : celui du cadre (le milieu d'une flèche seule).
+function selectionPivot(items) {
+  if (isLoneArrow(items)) return { x: (items[0].from.x + items[0].to.x) / 2, y: (items[0].from.y + items[0].to.y) / 2 };
+  const { F } = frameOf(items);
+  return toWorld({ x: F.x + F.w / 2, y: F.y + F.h / 2 });
+}
+
+// Pivote la sélection d'un angle donné (bouton de la pilule, ⇧R).
+function rotateSelection(turn) {
+  const items = selItems();
+  if (!items.length) return;
+  const M = rotationAround(turn, selectionPivot(items));
+  const a = selAngle;
+  selAngle = normAngle(a + turn);
+  if (!applyToSelection((s) => transformed(s, M, { turn }))) selAngle = a;
+  toast(`Rotation <kbd>${deg(selAngle)}°</kbd>`);
+}
+
+// --- Gestes : rectangle de sélection, déplacement, redimensionnement, rotation ---
 function gestureBase(type, p) {
   const items = selItems();
   return { type, start: p, items, idx: items.map((s) => strokes.indexOf(s)), snap: strokes.slice(), moved: false };
@@ -737,21 +897,32 @@ function beginMove(p, opts) {
   setHoverCursor('move');
 }
 
-function beginResize(h, p) {
+function beginHandle(h, p) {
+  if (h.id === 'rot') return beginRotate(p);
   const g = gestureBase('resize', p);
   const { G, m } = frameOf(g.items);
-  Object.assign(g, { handle: h.id, G, m, textOnly: g.items.every((s) => s.tool === 'text') });
+  Object.assign(g, { handle: h.id, G, m, a: selAngle, textOnly: g.items.every((s) => s.tool === 'text') });
   if (h.id === 'from' || h.id === 'to') {
     const end = g.items[0][h.id];
     g.off = { x: p.x - end.x, y: p.y - end.y };
   } else {
-    // Écart entre le pointeur et le bord saisi, pour que le bord suive la souris sans sauter.
-    const ex = h.id.includes('w') ? G.x0 - m : h.id.includes('e') ? G.x1 + m : p.x;
-    const ey = h.id.includes('n') ? G.y0 - m : h.id.includes('s') ? G.y1 + m : p.y;
-    g.off = { x: p.x - ex, y: p.y - ey };
+    // Écart entre le pointeur et le bord saisi (repère du cadre), pour que le bord suive
+    // la souris sans sauter.
+    const q = toLocal(p);
+    const ex = h.id.includes('w') ? G.x0 - m : h.id.includes('e') ? G.x1 + m : q.x;
+    const ey = h.id.includes('n') ? G.y0 - m : h.id.includes('s') ? G.y1 + m : q.y;
+    g.off = { x: q.x - ex, y: q.y - ey };
   }
   gesture = g;
-  setHoverCursor(HANDLE_CURSORS[h.id]);
+  setHoverCursor(handleCursor(h.id));
+}
+
+function beginRotate(p) {
+  const g = gestureBase('rotate', p);
+  const pivot = selectionPivot(g.items);
+  Object.assign(g, { pivot, a0: selAngle, from: Math.atan2(p.y - pivot.y, p.x - pivot.x) });
+  gesture = g;
+  setHoverCursor(ROTATE_CURSOR);
 }
 
 function beginMarquee(p, additive) {
@@ -767,7 +938,7 @@ function startSelectGesture(p, e) {
   if (selected.size) {
     const h = handleAt(p);
     if (h) {
-      beginResize(h, p);
+      beginHandle(h, p);
       return true;
     }
     const it = itemAt(p);
@@ -804,6 +975,8 @@ function resizeTo(g, p) {
     strokes[g.idx[0]] = n;
     return;
   }
+  // Tout se calcule dans le repère du cadre, puis revient à l'écran.
+  const q = toLocal(p, g.a);
   const { G, m } = g;
   const gw = G.x1 - G.x0;
   const gh = G.y1 - G.y0;
@@ -817,12 +990,12 @@ function resizeTo(g, p) {
   // ⌥ : redimensionne depuis le centre.
   if ((L || R) && gw > 0.5) {
     ax = mods.alt ? cx : L ? G.x1 : G.x0;
-    const pos = p.x - g.off.x + (L ? m : -m);
+    const pos = q.x - g.off.x + (L ? m : -m);
     sx = (pos - ax) / ((L ? G.x0 : G.x1) - ax);
   }
   if ((T || B) && gh > 0.5) {
     ay = mods.alt ? cy : T ? G.y1 : G.y0;
-    const pos = p.y - g.off.y + (T ? m : -m);
+    const pos = q.y - g.off.y + (T ? m : -m);
     sy = (pos - ay) / ((T ? G.y0 : G.y1) - ay);
   }
   const corner = h.length === 2;
@@ -837,7 +1010,19 @@ function resizeTo(g, p) {
   if (gw > 0.5 && Math.abs(sx * gw) < 2) sx = (sign(sx) * 2) / gw;
   if (gh > 0.5 && Math.abs(sy * gh) < 2) sy = (sign(sy) * 2) / gh;
   const k = corner ? Math.sqrt(Math.abs(sx * sy)) : L || R ? Math.abs(sx) : Math.abs(sy);
-  g.items.forEach((s, i) => (strokes[g.idx[i]] = scaled(s, ax, ay, sx, sy, k)));
+  const M = compose(rotationAround(g.a, ORIGIN), compose(scalingAround(sx, sy, { x: ax, y: ay }), rotationAround(-g.a, ORIGIN)));
+  g.items.forEach((s, i) => (strokes[g.idx[i]] = transformed(s, M, { k })));
+}
+
+function rotateTo(g, p) {
+  let d = Math.atan2(p.y - g.pivot.y, p.x - g.pivot.x) - g.from;
+  // ⇧ : l'orientation du cadre tombe sur un multiple de 15°.
+  if (mods.shift) d = Math.round((g.a0 + d) / ROT_SNAP) * ROT_SNAP - g.a0;
+  d = normAngle(d);
+  const M = rotationAround(d, g.pivot);
+  g.items.forEach((s, i) => (strokes[g.idx[i]] = transformed(s, M, { turn: d })));
+  selAngle = normAngle(g.a0 + d);
+  toast(`<kbd>${deg(selAngle)}°</kbd>`);
 }
 
 function updateGesture() {
@@ -863,6 +1048,8 @@ function updateGesture() {
       else dx = 0;
     }
     g.items.forEach((s, i) => (strokes[g.idx[i]] = translated(s, dx, dy)));
+  } else if (g.type === 'rotate') {
+    rotateTo(g, p);
   } else {
     resizeTo(g, p);
   }
@@ -902,6 +1089,7 @@ function cancelGesture() {
   if (g.type === 'marquee') {
     setSelection(g.base);
   } else if (g.moved) {
+    if (g.type === 'rotate') selAngle = g.a0;
     strokes = g.snap;
     commit();
   }
@@ -910,6 +1098,17 @@ function cancelGesture() {
 }
 
 // --- Rendu de la sélection (sur le calque « live ») ---
+function drawHandle(ctx, x, y, round) {
+  ctx.beginPath();
+  if (round) ctx.arc(x, y, 6, 0, Math.PI * 2);
+  else ctx.roundRect(x - HANDLE / 2, y - HANDLE / 2, HANDLE, HANDLE, 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = ACCENT;
+  ctx.stroke();
+}
+
 function drawSelection(ctx) {
   if (gesture && gesture.type === 'marquee') {
     const r = rectOf(gesture.start, gesture.end);
@@ -924,7 +1123,15 @@ function drawSelection(ctx) {
   }
   const items = selItems();
   if (!items.length) return;
+  const hs = handlesOf(items);
   ctx.save();
+  if (isLoneArrow(items)) {
+    for (const h of hs) drawHandle(ctx, h.x, h.y, true);
+    ctx.restore();
+    return;
+  }
+  // On dessine dans le repère du cadre : il tourne avec la sélection.
+  ctx.rotate(selAngle);
   if (items.length > 1) {
     // Chaque élément d'une sélection multiple est entouré d'un fin pointillé.
     ctx.setLineDash([3, 3]);
@@ -932,49 +1139,75 @@ function drawSelection(ctx) {
     ctx.globalAlpha = 0.65;
     ctx.lineWidth = 1;
     for (const s of items) {
-      const b = bboxOf(s);
+      const b = boxIn(s, selAngle);
       const m = (s.tool === 'text' ? 0 : lineWidthOf(s) / 2) + 2;
       ctx.strokeRect(b.x0 - m, b.y0 - m, b.x1 - b.x0 + m * 2, b.y1 - b.y0 + m * 2);
     }
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
-  if (!isLoneArrow(items)) {
-    const { F } = frameOf(items);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(F.x, F.y, F.w, F.h);
-    ctx.strokeStyle = ACCENT;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(F.x, F.y, F.w, F.h);
+  const { F } = frameOf(items);
+  const rot = hs.find((h) => h.id === 'rot');
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(F.x, F.y, F.w, F.h);
+  ctx.beginPath();
+  ctx.moveTo(rot.bx, rot.by);
+  ctx.lineTo(rot.lx, rot.ly);
+  ctx.stroke();
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(F.x, F.y, F.w, F.h);
+  ctx.stroke();
+  for (const h of hs) {
+    if (h.id !== 'rot') drawHandle(ctx, h.lx, h.ly, false);
   }
-  for (const h of handlesOf(items)) {
-    ctx.beginPath();
-    if (h.id === 'from' || h.id === 'to') ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
-    else ctx.roundRect(h.x - HANDLE / 2, h.y - HANDLE / 2, HANDLE, HANDLE, 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = ACCENT;
-    ctx.stroke();
-  }
+  // Poignée de rotation : rond avec un point au centre.
+  drawHandle(ctx, rot.lx, rot.ly, true);
+  ctx.beginPath();
+  ctx.arc(rot.lx, rot.ly, 2, 0, Math.PI * 2);
+  ctx.fillStyle = ACCENT;
+  ctx.fill();
   ctx.restore();
 }
 
-// Petite pilule posée au-dessus de la sélection : nombre d'éléments, dupliquer, supprimer.
+// Petite pilule sous la sélection : nombre d'éléments, pivoter, dupliquer, supprimer.
 function placeSelbar() {
   const items = mode === 'draw' && !edit ? selItems() : [];
   selbar.hidden = !items.length;
   if (!items.length) return;
   selbar.classList.toggle('busy', !!gesture);
   selCount.textContent = items.length === 1 ? '1 élément' : `${items.length} éléments`;
-  const { F } = frameOf(items);
+  // Boîte à l'écran du cadre et de ses poignées, pour ne rien recouvrir.
+  const pts = handlesOf(items).map((h) => ({ x: h.x, y: h.y }));
+  if (!isLoneArrow(items)) {
+    const { F } = frameOf(items);
+    for (const [x, y] of [
+      [F.x, F.y],
+      [F.x + F.w, F.y],
+      [F.x + F.w, F.y + F.h],
+      [F.x, F.y + F.h],
+    ])
+      pts.push(toWorld({ x, y }));
+  }
+  const x0 = Math.min(...pts.map((p) => p.x)) - 8;
+  const x1 = Math.max(...pts.map((p) => p.x)) + 8;
+  const y0 = Math.min(...pts.map((p) => p.y)) - 8;
+  const y1 = Math.max(...pts.map((p) => p.y)) + 8;
   const bw = selbar.offsetWidth;
   const bh = selbar.offsetHeight;
-  let y = F.y - bh - 12;
-  if (y < 8) y = F.y + F.h + 12;
-  const x = Math.max(8, Math.min(W - bw - 8, F.x + F.w / 2 - bw / 2));
-  y = Math.max(8, Math.min(H - bh - 8, y));
+  const x = Math.max(8, Math.min(W - bw - 8, (x0 + x1) / 2 - bw / 2));
+  // Sous la sélection de préférence, sinon au-dessus : jamais hors de l'écran ni sous
+  // la barre d'outils ou la barre Texte.
+  const bars = [bar, textbar].map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0);
+  const free = (y) =>
+    y >= 8 &&
+    y + bh <= H - 8 &&
+    bars.every((r) => x + bw <= r.left || x >= r.right || y + bh <= r.top - 6 || y >= r.bottom + 6);
+  const below = y1 + 8;
+  const above = y0 - 8 - bh;
+  let y = [below, above].find(free);
+  if (y === undefined) y = Math.max(8, Math.min(H - bh - 8, above));
   selbar.style.left = `${Math.round(x)}px`;
   selbar.style.top = `${Math.round(y)}px`;
 }
@@ -985,7 +1218,7 @@ function updateHover() {
   if (mode === 'draw' && !overUI && !edit) {
     if (selected.size) {
       const h = handleAt(pointer);
-      if (h) c = HANDLE_CURSORS[h.id];
+      if (h) c = handleCursor(h.id);
       else if (onSelection(pointer)) c = 'move';
     }
     if (!c && state.tool === 'select') c = itemAt(pointer) ? 'move' : 'default';
@@ -1240,8 +1473,11 @@ function buildBar() {
   close.innerHTML = ICONS.x;
   close.addEventListener('click', () => api.exit());
 
+  const rot = $('#sel-rot');
   const dup = $('#sel-dup');
   const del = $('#sel-del');
+  rot.innerHTML = ICONS.rotate;
+  rot.addEventListener('click', (e) => rotateSelection(e.altKey ? -Math.PI / 2 : Math.PI / 2));
   dup.innerHTML = ICONS.copy;
   del.innerHTML = ICONS.trash;
   dup.title = `Dupliquer (${MOD}D)`;
@@ -1319,6 +1555,8 @@ function styleEditor() {
   editor.style.padding = `${pad}px`;
   editor.style.left = `${edit.x - pad}px`;
   editor.style.top = `${edit.y - pad}px`;
+  // Un texte tourné se modifie tourné (rotation autour du centre, comme sur le canvas).
+  editor.style.transform = edit.angle ? `rotate(${edit.angle}rad)` : '';
   editor.style.textAlign = t.align;
   editor.style.textDecoration = t.underline ? 'underline' : 'none';
   editor.style.setProperty('--pad', `${pad}px`);
@@ -1363,11 +1601,11 @@ function openEditor(p, index = -1, initial = '') {
     state.text = { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, align: s.align, bg: s.bg };
     strokes = strokes.filter((_, j) => j !== index);
     redraw();
-    edit = { x: s.x, y: s.y, orig: s, index, snap };
+    edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap };
     editor.textContent = s.text;
   } else {
     // Le clic tombe au milieu de la première ligne.
-    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, orig: null, index: strokes.length, snap };
+    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, angle: 0, orig: null, index: strokes.length, snap };
     editor.textContent = initial;
   }
   document.body.classList.add('editing');
@@ -1410,6 +1648,7 @@ function commitEditor() {
     return;
   }
   const s = { id: e.orig ? e.orig.id : newId(), tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
+  if (e.angle) s.angle = e.angle;
   const o = e.orig;
   const unchanged =
     o && o.text === s.text && o.color === s.color && Object.keys(TEXT_KEYS).every((k) => o[k] === s[k]);
@@ -1656,14 +1895,14 @@ function showTextHint() {
 
 function showSelectHint() {
   hint(
-    `Clique ou entoure pour sélectionner · tire une poignée pour redimensionner · <kbd>⌫</kbd> supprimer · <kbd>${MOD}D</kbd> dupliquer`,
+    `Clique ou entoure pour sélectionner · poignées : redimensionner · poignée ronde : pivoter · <kbd>⌫</kbd> supprimer`,
     3600
   );
 }
 
 function showSelectionHint() {
   hint(
-    `Glisse la sélection pour la déplacer · tire une poignée pour redimensionner · <kbd>⌫</kbd> supprimer · <kbd>Échap</kbd> désélectionner`,
+    `Glisse pour déplacer · poignées : redimensionner · poignée ronde : pivoter · <kbd>⌫</kbd> supprimer · <kbd>Échap</kbd> désélectionner`,
     3600
   );
 }
@@ -1686,10 +1925,17 @@ window.addEventListener('keydown', (e) => {
     return api.exit();
   }
 
-  // ⇧ / ⌥ pressées ou relâchées en plein geste : proportions, axe, centre.
+  // ⇧ / ⌥ pressées ou relâchées en plein geste : proportions, axe, centre, pas de 15°.
   if ((e.key === 'Shift' || e.key === 'Alt') && gesture) {
     mods = { shift: e.shiftKey, alt: e.altKey };
     updateGesture();
+    return;
+  }
+
+  // ⇧R : pivote la sélection d'un quart de tour (⌥⇧R : dans l'autre sens).
+  if (selected.size && !mod && e.shiftKey && e.code === 'KeyR') {
+    e.preventDefault();
+    if (!gesture) rotateSelection(e.altKey ? -Math.PI / 2 : Math.PI / 2);
     return;
   }
 
