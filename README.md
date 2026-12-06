@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.0.1-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.1.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -83,6 +83,7 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 
 | Touche          | Action                                  |
 | --------------- | --------------------------------------- |
+| `V`             | sélection (voir plus bas)               |
 | `P`             | stylo                                   |
 | `H`             | surligneur                              |
 | `A`             | flèche                                  |
@@ -92,10 +93,39 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `E`             | gomme (efface trait par trait)          |
 | `1` à `8`       | couleurs                                |
 | `[` / `]`       | épaisseur                               |
-| `⇧` maintenu    | contraindre (angle de 15°, carré, cercle) |
+| `⇧` + glisser   | sélectionner au rectangle, depuis n'importe quel outil |
+| `⇧` pendant un tracé | contraindre (angle de 15°, carré, cercle) |
 | `⌘Z` / `⌘⇧Z`    | annuler / rétablir                      |
 | `C`             | tout effacer                            |
-| `Échap`         | quitter le mode dessin                  |
+| `Échap`         | désélectionner, sinon quitter le mode dessin |
+
+## Sélectionner, déplacer, redimensionner, supprimer
+
+Toutes les formes se reprennent après coup : traits, surlignages, flèches, rectangles, ellipses et textes.
+
+**Sélectionner**
+
+- `⇧` + glisser, avec **n'importe quel outil** : un rectangle de sélection prend tout ce qu'il touche ; recommence pour en ajouter ;
+- `⇧` + clic sur un élément : l'ajoute ou le retire de la sélection ;
+- outil **Sélection** (`V`) : un clic prend l'élément (on peut cliquer à l'intérieur d'un rectangle ou d'une ellipse), glisser dans le vide trace le rectangle sans `⇧` ; double-clic sur un texte pour le modifier ;
+- `⌘A` sélectionne tout, `Échap` ou un clic dans le vide désélectionne.
+
+**Modifier la sélection**
+
+| Geste                         | Effet                                                           |
+| ----------------------------- | --------------------------------------------------------------- |
+| glisser dans le cadre         | déplace tout (`⇧` : seulement à l'horizontale ou à la verticale) |
+| `←` `↑` `→` `↓`               | déplace de 1 px (`⇧` : 10 px)                                   |
+| tirer une poignée             | redimensionne (`⇧` sur un coin : garde les proportions, `⌥` : depuis le centre) |
+| extrémités d'une flèche seule | déplace la pointe ou la base (`⇧` : angle de 15°)               |
+| `⌫` / `Suppr`, ou la corbeille | supprime la sélection                                          |
+| `⌘D`                          | duplique la sélection                                           |
+| couleur `1`–`8`, épaisseur, `[` `]` | s'appliquent à tous les éléments sélectionnés             |
+| barre Texte                   | police, taille, gras, alignement, fond : appliqués à tous les textes sélectionnés |
+
+Une petite pilule au-dessus de la sélection rappelle le nombre d'éléments et offre **Dupliquer** et **Supprimer**. Redimensionner garde l'épaisseur des traits ; un texte grandit ou rapetisse avec sa police. Chaque modification s'annule d'un `⌘Z`.
+
+`⌫` ne fait plus rien sans sélection : `C` efface tout.
 
 ## Écrire au clavier
 
@@ -104,6 +134,7 @@ Avec l'outil **Texte** (`T`, ou `freebrush write`, ou « Écrire sur l'écran »
 - clique n'importe où puis tape, ou tape directement : le texte démarre sous le pointeur ;
 - `↩` passe à la ligne, `Échap` (ou un clic ailleurs) valide ;
 - clique sur un texte existant pour le modifier, glisse-le pour le déplacer ; la gomme l'efface d'un coup.
+- `⇧` + glisser sélectionne aussi des textes : la barre Texte modifie alors tous les textes choisis.
 
 Tant que l'outil Texte est actif, les lettres écrivent au lieu de changer d'outil : passe par la barre pour en changer.
 

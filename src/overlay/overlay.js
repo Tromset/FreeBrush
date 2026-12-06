@@ -17,6 +17,7 @@ const toastEl = $('#toast');
 const PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
 const SIZES = [3, 6, 12];
 const TOOLS = [
+  { id: 'select', label: 'Sélection', key: 'V' },
   { id: 'pen', label: 'Stylo', key: 'P' },
   { id: 'highlighter', label: 'Surligneur', key: 'H' },
   { id: 'arrow', label: 'Flèche', key: 'A' },
@@ -65,6 +66,13 @@ let pointer = { x: -100, y: -100 };
 let overUI = false;
 let edit = null; // texte en cours de frappe
 let drag = null; // texte en cours de déplacement
+let selected = new Set(); // identifiants des éléments sélectionnés
+let gesture = null; // rectangle de sélection, déplacement ou redimensionnement en cours
+let mods = { shift: false, alt: false };
+let hoverCur = ''; // curseur système au survol de la sélection ('' : anneau du pinceau)
+let selHintShown = false;
+let lastId = 0;
+const newId = () => ++lastId;
 
 let W = 0;
 let H = 0;
@@ -268,6 +276,8 @@ function redraw() {
 function renderLive() {
   lctx.clearRect(0, 0, W, H);
   if (current) drawStroke(lctx, current);
+  drawSelection(lctx);
+  placeSelbar();
 }
 
 // ---------------------------------------------------------------------------
@@ -280,7 +290,10 @@ function snapshot() {
 }
 
 function commit() {
+  pruneSelection();
+  syncFromSelection();
   redraw();
+  renderLive();
   api.reportCount(strokes.length);
   updateBar();
 }
@@ -293,6 +306,7 @@ function pushHistory(prev) {
 
 function undo() {
   commitEditor();
+  if (gesture) cancelGesture();
   if (!undoStack.length) return;
   redoStack.push(strokes);
   strokes = undoStack.pop();
@@ -301,6 +315,7 @@ function undo() {
 
 function redo() {
   commitEditor();
+  if (gesture) cancelGesture();
   if (!redoStack.length) return;
   undoStack.push(strokes);
   strokes = redoStack.pop();
@@ -318,6 +333,7 @@ function clearAll() {
 function resetAll() {
   cancelEditor();
   drag = null;
+  gesture = null;
   strokes = [];
   undoStack = [];
   redoStack = [];
@@ -413,6 +429,578 @@ function constrain(a, b, shift, tool) {
 }
 
 // ---------------------------------------------------------------------------
+// Sélection : choisir des éléments, les déplacer, les redimensionner, les supprimer
+// et leur appliquer couleur, épaisseur ou style de texte d'un coup.
+//   · outil Sélection (V) : clic sur un élément, ou glisser dans le vide ;
+//   · depuis n'importe quel outil : ⇧ + glisser trace un rectangle de sélection,
+//     ⇧ + clic ajoute ou retire un élément.
+// ---------------------------------------------------------------------------
+const ACCENT = '#da5893';
+const HANDLE = 9; // côté d'une poignée (px)
+const GRAB = 8; // tolérance autour d'une poignée
+const HANDLE_CURSORS = {
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+  from: 'crosshair',
+  to: 'crosshair',
+};
+
+const isPath = (s) => s.tool === 'pen' || s.tool === 'highlighter';
+const selItems = () => strokes.filter((s) => selected.has(s.id));
+const selHasText = () => strokes.some((s) => s.tool === 'text' && selected.has(s.id));
+// Une flèche seule se règle par ses deux extrémités plutôt que par un cadre.
+const isLoneArrow = (items) => items.length === 1 && items[0].tool === 'arrow';
+
+// Boîte géométrique d'un élément (sans l'épaisseur du trait). Les éléments ne sont jamais
+// modifiés sur place : chaque changement crée un nouvel objet, le cache reste donc juste.
+const bboxCache = new WeakMap();
+function bboxOf(s) {
+  let b = bboxCache.get(s);
+  if (b) return b;
+  if (s.tool === 'text') {
+    const t = textBox(s);
+    b = { x0: t.x, y0: t.y, x1: t.x + t.w, y1: t.y + t.h };
+  } else {
+    b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const p of isPath(s) ? s.points : [s.from, s.to]) {
+      b.x0 = Math.min(b.x0, p.x);
+      b.y0 = Math.min(b.y0, p.y);
+      b.x1 = Math.max(b.x1, p.x);
+      b.y1 = Math.max(b.y1, p.y);
+    }
+  }
+  bboxCache.set(s, b);
+  return b;
+}
+
+// G : boîte des éléments ; F : cadre affiché, G élargi de la moitié du trait le plus épais.
+function frameOf(items) {
+  const G = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  let m = 0;
+  for (const s of items) {
+    const b = bboxOf(s);
+    G.x0 = Math.min(G.x0, b.x0);
+    G.y0 = Math.min(G.y0, b.y0);
+    G.x1 = Math.max(G.x1, b.x1);
+    G.y1 = Math.max(G.y1, b.y1);
+    if (s.tool !== 'text') m = Math.max(m, lineWidthOf(s) / 2);
+  }
+  m += 4;
+  return { G, m, F: { x: G.x0 - m, y: G.y0 - m, w: G.x1 - G.x0 + 2 * m, h: G.y1 - G.y0 + 2 * m } };
+}
+
+function handlesOf(items) {
+  if (!items.length) return [];
+  if (isLoneArrow(items)) {
+    const a = items[0];
+    return [
+      { id: 'from', x: a.from.x, y: a.from.y },
+      { id: 'to', x: a.to.x, y: a.to.y },
+    ];
+  }
+  const { F } = frameOf(items);
+  const [l, c, r] = [F.x, F.x + F.w / 2, F.x + F.w];
+  const [t, m, b] = [F.y, F.y + F.h / 2, F.y + F.h];
+  // Les coins d'abord : ils gagnent quand les poignées se chevauchent.
+  const hs = [
+    { id: 'nw', x: l, y: t },
+    { id: 'ne', x: r, y: t },
+    { id: 'se', x: r, y: b },
+    { id: 'sw', x: l, y: b },
+  ];
+  if (F.w >= 40) hs.push({ id: 'n', x: c, y: t }, { id: 's', x: c, y: b });
+  if (F.h >= 40) hs.push({ id: 'e', x: r, y: m }, { id: 'w', x: l, y: m });
+  return hs;
+}
+
+function handleAt(p) {
+  return handlesOf(selItems()).find((h) => Math.abs(p.x - h.x) <= GRAB && Math.abs(p.y - h.y) <= GRAB) || null;
+}
+
+// Le point tombe-t-il dans le cadre de la sélection ?
+function onSelection(p) {
+  const items = selItems();
+  if (!items.length) return false;
+  if (isLoneArrow(items)) return hits(items[0], p, 8);
+  const { F } = frameOf(items);
+  return p.x >= F.x && p.x <= F.x + F.w && p.y >= F.y && p.y <= F.y + F.h;
+}
+
+// Élément sous le pointeur : d'abord les traits (le plus récent gagne), puis l'intérieur
+// des rectangles et ellipses (le plus petit gagne), pour les attraper facilement.
+function itemAt(p) {
+  for (let i = strokes.length - 1; i >= 0; i--) if (hits(strokes[i], p, 6)) return strokes[i];
+  let best = null;
+  let area = Infinity;
+  for (const s of strokes) {
+    if (s.tool !== 'rect' && s.tool !== 'ellipse') continue;
+    const r = rectOf(s.from, s.to);
+    let inside = p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+    if (inside && s.tool === 'ellipse') {
+      const rx = r.w / 2;
+      const ry = r.h / 2;
+      inside = rx > 0 && ry > 0 && ((p.x - r.x - rx) / rx) ** 2 + ((p.y - r.y - ry) / ry) ** 2 <= 1;
+    }
+    if (inside && r.w * r.h < area) {
+      best = s;
+      area = r.w * r.h;
+    }
+  }
+  return best;
+}
+
+// Le segment [a, b] traverse-t-il le rectangle r ? (Liang-Barsky)
+function segHitsRect(a, b, r) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, a.x - r.x],
+    [dx, r.x + r.w - a.x],
+    [-dy, a.y - r.y],
+    [dy, r.y + r.h - a.y],
+  ]) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      t0 = Math.max(t0, t);
+    } else {
+      if (t < t0) return false;
+      t1 = Math.min(t1, t);
+    }
+  }
+  return true;
+}
+
+// Un élément est pris dès que le rectangle touche son tracé (un rectangle tracé à
+// l'intérieur d'une grande forme vide ne la prend pas).
+function inMarquee(s, r) {
+  const pad = s.tool === 'text' ? 0 : lineWidthOf(s) / 2;
+  const R = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
+  const b = bboxOf(s);
+  if (b.x1 < R.x || b.x0 > R.x + R.w || b.y1 < R.y || b.y0 > R.y + R.h) return false;
+  if (s.tool === 'text') return true;
+  const { pts, closed } = s.outline;
+  if (pts.length === 1) return true;
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) if (segHitsRect(pts[i], pts[(i + 1) % pts.length], R)) return true;
+  return false;
+}
+
+// --- Transformations (toujours vers un nouvel objet) ---
+function reshaped(s, map) {
+  const n = { ...s, points: s.points && s.points.map(map), from: s.from && map(s.from), to: s.to && map(s.to) };
+  n.outline = outlineOf(n);
+  return n;
+}
+
+function translated(s, dx, dy) {
+  if (s.tool === 'text') return { ...s, x: s.x + dx, y: s.y + dy };
+  return reshaped(s, (p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+// Mise à l'échelle autour de (ax, ay). L'épaisseur des traits ne change pas ; un texte
+// garde ses proportions : sa taille est multipliée par k et il reste centré au même endroit.
+function scaled(s, ax, ay, sx, sy, k) {
+  const map = (p) => ({ x: ax + (p.x - ax) * sx, y: ay + (p.y - ay) * sy });
+  if (s.tool !== 'text') return reshaped(s, map);
+  const b = textBox(s);
+  const c = map({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+  const n = { ...s, size: clampTextSize(s.size * k), layout: undefined };
+  const nb = textBox(n);
+  const pad = padOf(n.size);
+  n.x = c.x - nb.w / 2 + pad;
+  n.y = c.y - nb.h / 2 + pad;
+  return n;
+}
+
+function textPatched(s, patch) {
+  if (s.tool !== 'text' || Object.keys(patch).every((k) => s[k] === patch[k])) return s;
+  return { ...s, ...patch, layout: undefined };
+}
+
+// --- État de la sélection ---
+function syncFromSelection() {
+  const texts = selItems().filter((s) => s.tool === 'text');
+  const hadText = document.body.classList.contains('sel-text');
+  document.body.classList.toggle('has-sel', selected.size > 0);
+  document.body.classList.toggle('sel-text', texts.length > 0);
+  if (texts.length) {
+    // La barre Texte montre le style du premier texte sélectionné.
+    const t = texts[0];
+    state.text = { font: t.font, size: t.size, bold: t.bold, italic: t.italic, underline: t.underline, align: t.align, bg: t.bg };
+  } else if (hadText && !edit) {
+    loadTextDefaults();
+  }
+}
+
+function selectionChanged() {
+  syncFromSelection();
+  if (selected.size && !selHintShown && mode === 'draw' && settings.showHints && state.tool !== 'select') {
+    selHintShown = true;
+    showSelectionHint();
+  }
+  updateBar();
+  renderLive();
+}
+
+function setSelection(ids) {
+  const next = new Set(ids);
+  if (next.size === selected.size && [...next].every((id) => selected.has(id))) return;
+  selected = next;
+  selectionChanged();
+}
+
+function toggleSelected(id) {
+  const next = new Set(selected);
+  if (!next.delete(id)) next.add(id);
+  setSelection(next);
+}
+
+function pruneSelection() {
+  if (!selected.size) return;
+  const alive = new Set(strokes.map((s) => s.id));
+  const next = [...selected].filter((id) => alive.has(id));
+  if (next.length !== selected.size) setSelection(next);
+}
+
+// Applique fn à chaque élément sélectionné, en une seule étape d'annulation.
+function applyToSelection(fn) {
+  if (!selected.size) return false;
+  const prev = strokes;
+  let changed = false;
+  strokes = strokes.map((s) => {
+    if (!selected.has(s.id)) return s;
+    const n = fn(s);
+    if (n !== s) changed = true;
+    return n;
+  });
+  if (!changed) {
+    strokes = prev;
+    return false;
+  }
+  pushHistory(prev);
+  commit();
+  return true;
+}
+
+function deleteSelection() {
+  if (!selected.size) return;
+  const n = selected.size;
+  const prev = strokes;
+  strokes = strokes.filter((s) => !selected.has(s.id));
+  pushHistory(prev);
+  setSelection([]);
+  commit();
+  toast(n === 1 ? 'Élément supprimé' : `<kbd>${n}</kbd> éléments supprimés`);
+}
+
+function duplicateSelection() {
+  const items = selItems();
+  if (!items.length) return;
+  const prev = strokes;
+  const copies = items.map((s) => ({ ...translated(s, 16, 16), id: newId() }));
+  strokes = strokes.concat(copies);
+  pushHistory(prev);
+  setSelection(copies.map((s) => s.id));
+  commit();
+}
+
+function selectAll() {
+  commitEditor();
+  if (!strokes.length) return;
+  setSelection(strokes.map((s) => s.id));
+  updateHover();
+}
+
+// --- Gestes : rectangle de sélection, déplacement, redimensionnement ---
+function gestureBase(type, p) {
+  const items = selItems();
+  return { type, start: p, items, idx: items.map((s) => strokes.indexOf(s)), snap: strokes.slice(), moved: false };
+}
+
+// clickItem : l'élément sélectionné sous le pointeur ; shiftClick : ⇧ + clic le retire ;
+// fresh : l'élément vient d'être choisi par ce même clic.
+function beginMove(p, opts) {
+  gesture = { ...gestureBase('move', p), ...opts };
+  setHoverCursor('move');
+}
+
+function beginResize(h, p) {
+  const g = gestureBase('resize', p);
+  const { G, m } = frameOf(g.items);
+  Object.assign(g, { handle: h.id, G, m, textOnly: g.items.every((s) => s.tool === 'text') });
+  if (h.id === 'from' || h.id === 'to') {
+    const end = g.items[0][h.id];
+    g.off = { x: p.x - end.x, y: p.y - end.y };
+  } else {
+    // Écart entre le pointeur et le bord saisi, pour que le bord suive la souris sans sauter.
+    const ex = h.id.includes('w') ? G.x0 - m : h.id.includes('e') ? G.x1 + m : p.x;
+    const ey = h.id.includes('n') ? G.y0 - m : h.id.includes('s') ? G.y1 + m : p.y;
+    g.off = { x: p.x - ex, y: p.y - ey };
+  }
+  gesture = g;
+  setHoverCursor(HANDLE_CURSORS[h.id]);
+}
+
+function beginMarquee(p, additive) {
+  gesture = { type: 'marquee', start: p, end: p, additive, base: additive ? new Set(selected) : new Set() };
+  if (!additive) setSelection([]);
+  setHoverCursor('crosshair');
+}
+
+// Décide au moment du clic si la sélection prend la main. Sinon, l'outil courant dessine.
+function startSelectGesture(p, e) {
+  const shift = e.shiftKey;
+  const selTool = state.tool === 'select';
+  if (selected.size) {
+    const h = handleAt(p);
+    if (h) {
+      beginResize(h, p);
+      return true;
+    }
+    const it = itemAt(p);
+    const itSel = !!it && selected.has(it.id);
+    // ⇧ + glisser sélectionne toujours, sauf en partant d'un élément déjà sélectionné.
+    if (itSel || (!shift && onSelection(p) && !(selTool && it))) {
+      beginMove(p, { clickItem: itSel ? it : null, shiftClick: shift });
+      return true;
+    }
+  }
+  if (selTool && !shift) {
+    const it = itemAt(p);
+    if (it) {
+      setSelection([it.id]);
+      beginMove(p, { clickItem: it, fresh: true });
+      return true;
+    }
+  }
+  if (selTool || shift) {
+    beginMarquee(p, shift);
+    return true;
+  }
+  return false;
+}
+
+function resizeTo(g, p) {
+  const h = g.handle;
+  if (h === 'from' || h === 'to') {
+    const s = g.items[0];
+    let q = { x: p.x - g.off.x, y: p.y - g.off.y };
+    if (mods.shift) q = constrain(s[h === 'from' ? 'to' : 'from'], q, true, 'arrow');
+    const n = { ...s, [h]: q };
+    n.outline = outlineOf(n);
+    strokes[g.idx[0]] = n;
+    return;
+  }
+  const { G, m } = g;
+  const gw = G.x1 - G.x0;
+  const gh = G.y1 - G.y0;
+  const cx = (G.x0 + G.x1) / 2;
+  const cy = (G.y0 + G.y1) / 2;
+  const L = h.includes('w');
+  const R = h.includes('e');
+  const T = h.includes('n');
+  const B = h.includes('s');
+  let [sx, sy, ax, ay] = [1, 1, G.x0, G.y0];
+  // ⌥ : redimensionne depuis le centre.
+  if ((L || R) && gw > 0.5) {
+    ax = mods.alt ? cx : L ? G.x1 : G.x0;
+    const pos = p.x - g.off.x + (L ? m : -m);
+    sx = (pos - ax) / ((L ? G.x0 : G.x1) - ax);
+  }
+  if ((T || B) && gh > 0.5) {
+    ay = mods.alt ? cy : T ? G.y1 : G.y0;
+    const pos = p.y - g.off.y + (T ? m : -m);
+    sy = (pos - ay) / ((T ? G.y0 : G.y1) - ay);
+  }
+  const corner = h.length === 2;
+  const sign = (v) => (v < 0 ? -1 : 1);
+  // ⇧ sur un coin (ou une sélection de textes) : garde les proportions.
+  if (corner && (mods.shift || g.textOnly)) {
+    const k = gw > 0.5 && gh > 0.5 ? Math.max(Math.abs(sx), Math.abs(sy)) : gw > 0.5 ? Math.abs(sx) : Math.abs(sy);
+    sx = sign(sx) * k;
+    sy = sign(sy) * k;
+  }
+  // Jamais plus petit que 2 px : la forme ne s'écrase pas.
+  if (gw > 0.5 && Math.abs(sx * gw) < 2) sx = (sign(sx) * 2) / gw;
+  if (gh > 0.5 && Math.abs(sy * gh) < 2) sy = (sign(sy) * 2) / gh;
+  const k = corner ? Math.sqrt(Math.abs(sx * sy)) : L || R ? Math.abs(sx) : Math.abs(sy);
+  g.items.forEach((s, i) => (strokes[g.idx[i]] = scaled(s, ax, ay, sx, sy, k)));
+}
+
+function updateGesture() {
+  const g = gesture;
+  const p = pointer;
+  if (g.type === 'marquee') {
+    g.end = p;
+    const r = rectOf(g.start, p);
+    const ids = new Set(g.base);
+    if (r.w > 2 || r.h > 2) for (const s of strokes) if (inMarquee(s, r)) ids.add(s.id);
+    setSelection(ids);
+    renderLive();
+    return;
+  }
+  let dx = p.x - g.start.x;
+  let dy = p.y - g.start.y;
+  if (!g.moved && Math.hypot(dx, dy) < 3) return;
+  g.moved = true;
+  if (g.type === 'move') {
+    // ⇧ pendant le déplacement : horizontal ou vertical seulement.
+    if (mods.shift) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+    g.items.forEach((s, i) => (strokes[g.idx[i]] = translated(s, dx, dy)));
+  } else {
+    resizeTo(g, p);
+  }
+  redraw();
+  renderLive();
+}
+
+function endSelectGesture() {
+  const g = gesture;
+  gesture = null;
+  if (g.type === 'marquee') {
+    const r = rectOf(g.start, g.end);
+    if (r.w <= 2 && r.h <= 2 && g.additive) {
+      // ⇧ + clic sur un élément : il rejoint la sélection.
+      const it = itemAt(g.start);
+      if (it) toggleSelected(it.id);
+    }
+  } else if (g.moved) {
+    pushHistory(g.snap);
+    commit();
+  } else if (g.type === 'move') {
+    // Simple clic, sans glisser.
+    const it = g.clickItem;
+    if (g.shiftClick) {
+      if (it) toggleSelected(it.id);
+    } else if (!g.fresh) {
+      setSelection(state.tool === 'select' && it ? [it.id] : []);
+    }
+  }
+  renderLive();
+}
+
+function cancelGesture() {
+  const g = gesture;
+  gesture = null;
+  if (!g) return;
+  if (g.type === 'marquee') {
+    setSelection(g.base);
+  } else if (g.moved) {
+    strokes = g.snap;
+    commit();
+  }
+  renderLive();
+  updateHover();
+}
+
+// --- Rendu de la sélection (sur le calque « live ») ---
+function drawSelection(ctx) {
+  if (gesture && gesture.type === 'marquee') {
+    const r = rectOf(gesture.start, gesture.end);
+    ctx.save();
+    ctx.fillStyle = 'rgba(218, 88, 147, 0.08)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+    ctx.restore();
+  }
+  const items = selItems();
+  if (!items.length) return;
+  ctx.save();
+  if (items.length > 1) {
+    // Chaque élément d'une sélection multiple est entouré d'un fin pointillé.
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = ACCENT;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1;
+    for (const s of items) {
+      const b = bboxOf(s);
+      const m = (s.tool === 'text' ? 0 : lineWidthOf(s) / 2) + 2;
+      ctx.strokeRect(b.x0 - m, b.y0 - m, b.x1 - b.x0 + m * 2, b.y1 - b.y0 + m * 2);
+    }
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+  if (!isLoneArrow(items)) {
+    const { F } = frameOf(items);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(F.x, F.y, F.w, F.h);
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(F.x, F.y, F.w, F.h);
+  }
+  for (const h of handlesOf(items)) {
+    ctx.beginPath();
+    if (h.id === 'from' || h.id === 'to') ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
+    else ctx.roundRect(h.x - HANDLE / 2, h.y - HANDLE / 2, HANDLE, HANDLE, 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = ACCENT;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Petite pilule posée au-dessus de la sélection : nombre d'éléments, dupliquer, supprimer.
+function placeSelbar() {
+  const items = mode === 'draw' && !edit ? selItems() : [];
+  selbar.hidden = !items.length;
+  if (!items.length) return;
+  selbar.classList.toggle('busy', !!gesture);
+  selCount.textContent = items.length === 1 ? '1 élément' : `${items.length} éléments`;
+  const { F } = frameOf(items);
+  const bw = selbar.offsetWidth;
+  const bh = selbar.offsetHeight;
+  let y = F.y - bh - 12;
+  if (y < 8) y = F.y + F.h + 12;
+  const x = Math.max(8, Math.min(W - bw - 8, F.x + F.w / 2 - bw / 2));
+  y = Math.max(8, Math.min(H - bh - 8, y));
+  selbar.style.left = `${Math.round(x)}px`;
+  selbar.style.top = `${Math.round(y)}px`;
+}
+
+// Curseur système au survol : poignées, cadre de la sélection, outil Sélection.
+function updateHover() {
+  let c = '';
+  if (mode === 'draw' && !overUI && !edit) {
+    if (selected.size) {
+      const h = handleAt(pointer);
+      if (h) c = HANDLE_CURSORS[h.id];
+      else if (onSelection(pointer)) c = 'move';
+    }
+    if (!c && state.tool === 'select') c = itemAt(pointer) ? 'move' : 'default';
+  }
+  setHoverCursor(c);
+}
+
+function setHoverCursor(c) {
+  if (c === hoverCur) return;
+  hoverCur = c;
+  document.body.style.cursor = c;
+  updateCursorStyle();
+}
+
+// ---------------------------------------------------------------------------
 // Pointeur
 // ---------------------------------------------------------------------------
 function point(e) {
@@ -422,13 +1010,24 @@ function point(e) {
 live.addEventListener('pointerdown', (e) => {
   if (mode !== 'draw' || e.button !== 0) return;
   const p = point(e);
+  pointer = p;
+  mods = { shift: e.shiftKey, alt: e.altKey };
   closeFontPop();
   if (edit) {
     // Un clic hors de l'éditeur valide le texte en cours.
     commitEditor();
     return;
   }
+  if (startSelectGesture(p, e)) {
+    live.setPointerCapture(e.pointerId);
+    renderLive();
+    return;
+  }
+  // Un clic hors de la sélection la retire, puis l'outil reprend la main.
+  const deselected = selected.size > 0;
+  if (deselected) setSelection([]);
   if (state.tool === 'text') {
+    if (deselected) return;
     const i = textAt(p);
     if (i >= 0) {
       live.setPointerCapture(e.pointerId);
@@ -445,13 +1044,20 @@ live.addEventListener('pointerdown', (e) => {
     eraseAt(p);
     return;
   }
-  current = { tool: state.tool, color: state.color, size: state.size, points: [p], from: p, to: p };
+  current = { id: newId(), tool: state.tool, color: state.color, size: state.size, points: [p], from: p, to: p };
+  if (deselected) current.afterDeselect = true;
   renderLive();
 });
 
 live.addEventListener('pointermove', (e) => {
   pointer = point(e);
+  mods = { shift: e.shiftKey, alt: e.altKey };
   moveCursor();
+  if (gesture) {
+    updateGesture();
+    return;
+  }
+  if (!drag && !current && !erasing) updateHover();
   if (drag) {
     const dx = pointer.x - drag.start.x;
     const dy = pointer.y - drag.start.y;
@@ -485,6 +1091,11 @@ live.addEventListener('pointermove', (e) => {
 });
 
 function endGesture() {
+  if (gesture) {
+    endSelectGesture();
+    updateHover();
+    return;
+  }
   if (drag) {
     const d = drag;
     drag = null;
@@ -508,6 +1119,12 @@ function endGesture() {
   renderLive();
   const isShape = s.tool !== 'pen' && s.tool !== 'highlighter';
   if (isShape && Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) < 3) return;
+  if (s.afterDeselect) {
+    // Le clic servait seulement à retirer la sélection : pas de point parasite.
+    delete s.afterDeselect;
+    const o = s.points[0];
+    if (!isShape && s.points.every((q) => Math.hypot(q.x - o.x, q.y - o.y) < 3)) return;
+  }
   s.outline = outlineOf(s);
   snapshot();
   strokes.push(s);
@@ -515,6 +1132,13 @@ function endGesture() {
 }
 live.addEventListener('pointerup', endGesture);
 live.addEventListener('pointercancel', endGesture);
+
+// Outil Sélection : double-clic sur un texte pour le modifier.
+live.addEventListener('dblclick', (e) => {
+  if (mode !== 'draw' || state.tool !== 'select' || edit) return;
+  const it = itemAt(point(e));
+  if (it && it.tool === 'text') openEditor(null, strokes.indexOf(it));
+});
 
 // Curseur personnalisé
 function moveCursor() {
@@ -532,8 +1156,9 @@ function updateCursorStyle() {
   if (state.tool === 'eraser') cursorEl.classList.add('eraser');
   if (state.tool === 'highlighter') cursorEl.classList.add('highlighter');
   cursorEl.style.setProperty('--cursor-color', state.color);
-  cursorEl.classList.toggle('visible', !overUI && state.tool !== 'text');
+  cursorEl.classList.toggle('visible', !overUI && !hoverCur && state.tool !== 'text' && state.tool !== 'select');
   document.body.classList.toggle('text-tool', state.tool === 'text');
+  document.body.classList.toggle('select-tool', state.tool === 'select');
   if (state.tool !== 'text') document.body.classList.remove('over-text');
   moveCursor();
 }
@@ -543,9 +1168,12 @@ function updateCursorStyle() {
 // ---------------------------------------------------------------------------
 const bar = $('#bar');
 const textbar = $('#textbar');
-for (const el of [bar, textbar]) {
+const selbar = $('#selbar');
+const selCount = $('#selcount');
+for (const el of [bar, textbar, selbar]) {
   el.addEventListener('pointerenter', () => {
     overUI = true;
+    setHoverCursor('');
     updateCursorStyle();
   });
   el.addEventListener('pointerleave', () => {
@@ -582,7 +1210,7 @@ function buildBar() {
 
   const colors = $('#colors');
   PALETTE.forEach((c, i) => {
-    const b = button('swatch', '<i></i>', `Couleur ${i + 1}`, () => setState({ color: c }));
+    const b = button('swatch', '<i></i>', `Couleur ${i + 1}`, () => pickColor(c));
     b.style.setProperty('--c', c);
     b.dataset.color = c;
     colors.append(b);
@@ -592,7 +1220,7 @@ function buildBar() {
   SIZES.forEach((sz, i) => {
     const d = [5, 8, 12][i];
     const b = button('size', `<i style="width:${d}px;height:${d}px"></i>`, `Épaisseur ${sz} px`, () =>
-      setState({ size: sz })
+      pickSize(sz)
     );
     b.dataset.size = sz;
     sizes.append(b);
@@ -602,7 +1230,7 @@ function buildBar() {
   actions.append(
     button('tbtn', ICONS.undo, `Annuler (${MOD}Z)`, undo),
     button('tbtn', ICONS.redo, `Rétablir (${MOD}⇧Z)`, redo),
-    button('tbtn', ICONS.trash, 'Tout effacer (C)', clearAll)
+    button('tbtn', ICONS.trash, 'Tout effacer (C)', () => (selected.size ? deleteSelection() : clearAll()))
   );
   actions.children[0].id = 'undo';
   actions.children[1].id = 'redo';
@@ -611,6 +1239,30 @@ function buildBar() {
   const close = $('#close');
   close.innerHTML = ICONS.x;
   close.addEventListener('click', () => api.exit());
+
+  const dup = $('#sel-dup');
+  const del = $('#sel-del');
+  dup.innerHTML = ICONS.copy;
+  del.innerHTML = ICONS.trash;
+  dup.title = `Dupliquer (${MOD}D)`;
+  dup.addEventListener('click', duplicateSelection);
+  del.addEventListener('click', () => {
+    deleteSelection();
+    // La pilule disparaît sous le pointeur : on rend la main au pinceau.
+    overUI = false;
+    updateCursorStyle();
+  });
+}
+
+// Avec une sélection, la couleur et l'épaisseur choisies s'appliquent aussi à elle.
+function pickColor(c) {
+  setState({ color: c });
+  applyToSelection((s) => (s.color === c ? s : { ...s, color: c }));
+}
+
+function pickSize(sz) {
+  setState({ size: sz });
+  applyToSelection((s) => (s.tool === 'text' || s.size === sz ? s : { ...s, size: sz }));
 }
 
 function updateBar() {
@@ -620,21 +1272,34 @@ function updateBar() {
   for (const b of document.querySelectorAll('[data-size]')) b.classList.toggle('active', Number(b.dataset.size) === state.size);
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
-  $('#clear').disabled = !strokes.length;
+  const clear = $('#clear');
+  clear.disabled = !strokes.length;
+  clear.title = selected.size ? 'Supprimer la sélection (⌫)' : 'Tout effacer (C)';
   updateTextBar();
 }
 
 function setState(patch, { persist = true } = {}) {
   const prevTool = state.tool;
   state = { ...state, ...patch };
-  if (state.tool !== 'text') {
-    commitEditor();
-    closeFontPop();
+  if (state.tool !== prevTool) {
+    // Un texte peut être en cours de frappe avec l'outil Sélection (double-clic) :
+    // il n'est validé qu'au changement d'outil.
+    if (state.tool !== 'text') {
+      commitEditor();
+      closeFontPop();
+    }
+    if (gesture) cancelGesture();
+    // Les outils de dessin repartent d'une feuille sans sélection ; l'outil Sélection la garde.
+    if (state.tool !== 'select') setSelection([]);
   }
   if (edit) styleEditor();
   updateBar();
   updateCursorStyle();
-  if (state.tool === 'text' && prevTool !== 'text' && mode === 'draw' && settings.showHints) showTextHint();
+  updateHover();
+  if (state.tool !== prevTool && mode === 'draw' && settings.showHints) {
+    if (state.tool === 'text') showTextHint();
+    else if (state.tool === 'select') showSelectHint();
+  }
   if (persist) api.setSettings({ tool: state.tool, color: state.color, size: state.size });
 }
 
@@ -687,6 +1352,9 @@ const syncEmpty = () => editor.classList.toggle('empty', !editor.textContent);
 // p : point cliqué (nouveau texte) ; index : texte existant à modifier.
 function openEditor(p, index = -1, initial = '') {
   commitEditor();
+  if (gesture) cancelGesture();
+  setSelection([]);
+  setHoverCursor('');
   const snap = strokes.slice();
   if (index >= 0) {
     const s = strokes[index];
@@ -741,7 +1409,7 @@ function commitEditor() {
     }
     return;
   }
-  const s = { tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
+  const s = { id: e.orig ? e.orig.id : newId(), tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
   const o = e.orig;
   const unchanged =
     o && o.text === s.text && o.color === s.color && Object.keys(TEXT_KEYS).every((k) => o[k] === s[k]);
@@ -782,6 +1450,8 @@ editor.addEventListener('keydown', (e) => {
 function setText(patch, { persist = true } = {}) {
   if ('size' in patch) patch.size = clampTextSize(patch.size);
   state.text = { ...state.text, ...patch };
+  // Textes sélectionnés : le changement s'applique à tous d'un coup.
+  if (!edit) applyToSelection((s) => textPatched(s, patch));
   styleEditor();
   updateTextBar();
   if (persist) {
@@ -789,10 +1459,17 @@ function setText(patch, { persist = true } = {}) {
   }
 }
 
+const textStep = (n) => (n >= 64 ? 8 : n >= 32 ? 4 : n >= 16 ? 2 : 1);
+
 function bumpTextSize(dir) {
+  if (!edit && selHasText()) {
+    // Chaque texte sélectionné grandit (ou rapetisse) à partir de sa propre taille.
+    applyToSelection((s) => textPatched(s, { size: clampTextSize(s.size + dir * textStep(s.size)) }));
+    toast(`Texte <kbd>${state.text.size} px</kbd>`);
+    return;
+  }
   const n = state.text.size;
-  const step = n >= 64 ? 8 : n >= 32 ? 4 : n >= 16 ? 2 : 1;
-  setText({ size: n + dir * step });
+  setText({ size: n + dir * textStep(n) });
   if (!edit) toast(`Texte <kbd>${state.text.size} px</kbd>`);
 }
 
@@ -948,26 +1625,47 @@ document.addEventListener('pointerdown', (e) => {
 // Puces d'info
 // ---------------------------------------------------------------------------
 let toastTimer = null;
-function toast(html) {
+function toast(html, ms = 900) {
   toastEl.innerHTML = html;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 900);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
 }
 
 let hintTimer = null;
-function showHint() {
-  hintEl.innerHTML = `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>⇧</kbd> contraindre · <kbd>[ ]</kbd> épaisseur`;
+function hint(html, ms) {
+  hintEl.innerHTML = html;
   hintEl.classList.add('show');
   clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 3200);
+  hintTimer = setTimeout(() => hintEl.classList.remove('show'), ms);
+}
+
+function showHint() {
+  hint(
+    `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>⇧</kbd> + glisser sélectionner · <kbd>[ ]</kbd> épaisseur`,
+    3200
+  );
 }
 
 function showTextHint() {
-  hintEl.innerHTML = `Clique ou tape pour écrire · glisse un texte pour le déplacer · <kbd>Échap</kbd> valider · <kbd>${MOD}B</kbd> <kbd>${MOD}I</kbd> <kbd>${MOD}U</kbd>`;
-  hintEl.classList.add('show');
-  clearTimeout(hintTimer);
-  hintTimer = setTimeout(() => hintEl.classList.remove('show'), 3600);
+  hint(
+    `Clique ou tape pour écrire · glisse un texte pour le déplacer · <kbd>Échap</kbd> valider · <kbd>${MOD}B</kbd> <kbd>${MOD}I</kbd> <kbd>${MOD}U</kbd>`,
+    3600
+  );
+}
+
+function showSelectHint() {
+  hint(
+    `Clique ou entoure pour sélectionner · tire une poignée pour redimensionner · <kbd>⌫</kbd> supprimer · <kbd>${MOD}D</kbd> dupliquer`,
+    3600
+  );
+}
+
+function showSelectionHint() {
+  hint(
+    `Glisse la sélection pour la déplacer · tire une poignée pour redimensionner · <kbd>⌫</kbd> supprimer · <kbd>Échap</kbd> désélectionner`,
+    3600
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -980,7 +1678,19 @@ window.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     if (!fontPop.hidden) return closeFontPop();
+    if (gesture) return cancelGesture();
+    if (selected.size) {
+      setSelection([]);
+      return updateHover();
+    }
     return api.exit();
+  }
+
+  // ⇧ / ⌥ pressées ou relâchées en plein geste : proportions, axe, centre.
+  if ((e.key === 'Shift' || e.key === 'Alt') && gesture) {
+    mods = { shift: e.shiftKey, alt: e.altKey };
+    updateGesture();
+    return;
   }
 
   if (state.tool === 'text') {
@@ -1010,7 +1720,25 @@ window.addEventListener('keydown', (e) => {
     else undo();
     return;
   }
+  if (mod && key === 'a') {
+    e.preventDefault();
+    return selectAll();
+  }
+  if (mod && key === 'd') {
+    e.preventDefault();
+    return duplicateSelection();
+  }
   if (mod) return;
+
+  // Flèches : déplace la sélection de 1 px (10 px avec ⇧).
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (nudge && selected.size) {
+    e.preventDefault();
+    if (gesture) return;
+    const d = e.shiftKey ? 10 : 1;
+    applyToSelection((s) => translated(s, nudge[0] * d, nudge[1] * d));
+    return;
+  }
 
   if (e.key === 'Shift' && current && current.tool !== 'pen' && current.tool !== 'highlighter') {
     current.to = constrain(current.from, pointer, true, current.tool);
@@ -1023,19 +1751,40 @@ window.addEventListener('keydown', (e) => {
 
   // Chiffres 1-8 : couleurs (on lit e.code pour que ça marche aussi en AZERTY).
   const digit = /^Digit([1-8])$/.exec(e.code) || /^Numpad([1-8])$/.exec(e.code);
-  if (digit) return setState({ color: PALETTE[Number(digit[1]) - 1] });
+  if (digit) return pickColor(PALETTE[Number(digit[1]) - 1]);
 
-  if (key === 'c' || e.key === 'Backspace' || e.key === 'Delete') return clearAll();
+  // ⌫ / Suppr : supprime la sélection. Tout effacer reste sur C.
+  if (e.key === 'Backspace' || e.key === 'Delete') {
+    if (gesture) return;
+    if (selected.size) return deleteSelection();
+    return toast('Rien de sélectionné · <kbd>⇧</kbd> + glisser pour sélectionner · <kbd>C</kbd> tout effacer', 2200);
+  }
+  if (key === 'c') return clearAll();
 
   if (e.key === '[' || e.key === ']' || e.key === '-' || e.key === '+' || e.key === '=') {
     const up = e.key === ']' || e.key === '+' || e.key === '=';
-    const size = Math.max(1, Math.min(40, state.size + (up ? (state.size >= 10 ? 2 : 1) : state.size > 10 ? -2 : -1)));
+    const next = (n) => Math.max(1, Math.min(40, n + (up ? (n >= 10 ? 2 : 1) : n > 10 ? -2 : -1)));
+    if (selected.size) {
+      // Sélection : chaque trait s'épaissit à partir du sien, chaque texte change de taille.
+      applyToSelection((s) =>
+        s.tool === 'text'
+          ? textPatched(s, { size: clampTextSize(s.size + (up ? 1 : -1) * textStep(s.size)) })
+          : { ...s, size: next(s.size) }
+      );
+      return toast(up ? 'Sélection plus épaisse' : 'Sélection plus fine');
+    }
+    const size = next(state.size);
     setState({ size });
     toast(`Épaisseur <kbd>${size} px</kbd>`);
   }
 });
 
 window.addEventListener('keyup', (e) => {
+  if ((e.key === 'Shift' || e.key === 'Alt') && gesture) {
+    mods = { shift: e.shiftKey, alt: e.altKey };
+    updateGesture();
+    return;
+  }
   if (e.key === 'Shift' && current && current.tool !== 'pen' && current.tool !== 'highlighter') {
     current.to = pointer;
     renderLive();
@@ -1045,15 +1794,20 @@ window.addEventListener('keyup', (e) => {
 // ---------------------------------------------------------------------------
 // Modes envoyés par le process principal
 // ---------------------------------------------------------------------------
+function loadTextDefaults() {
+  state.text = Object.fromEntries(
+    Object.entries(TEXT_KEYS).map(([k, sk]) => [k, settings[sk] ?? state.text[k]])
+  );
+  state.text.size = clampTextSize(state.text.size);
+}
+
 function applySettings(s) {
   settings = s || settings;
   stage.classList.toggle('top', settings.toolbarPosition === 'top');
   // Pendant la frappe, le style affiché peut être celui du texte modifié : on n'y touche pas.
   if (edit) return;
-  state.text = Object.fromEntries(
-    Object.entries(TEXT_KEYS).map(([k, sk]) => [k, settings[sk] ?? state.text[k]])
-  );
-  state.text.size = clampTextSize(state.text.size);
+  // Idem quand des textes sont sélectionnés : la barre Texte montre leur style.
+  if (!selHasText()) loadTextDefaults();
   setState(
     {
       tool: settings.tool || state.tool,
@@ -1071,6 +1825,9 @@ api.onMode((m, s, insets, opts) => {
     commitEditor();
     closeFontPop();
     drag = null;
+    if (gesture) cancelGesture();
+    setSelection([]);
+    setHoverCursor('');
   }
   mode = m;
   if (s) applySettings(s);
@@ -1086,8 +1843,9 @@ api.onMode((m, s, insets, opts) => {
     void bar.offsetWidth;
     bar.style.animation = '';
     overUI = false;
+    selHintShown = false;
     updateCursorStyle();
-    if (settings.showHints) (state.tool === 'text' ? showTextHint : showHint)();
+    if (settings.showHints) (state.tool === 'text' ? showTextHint : state.tool === 'select' ? showSelectHint : showHint)();
     window.focus();
   } else {
     current = null;

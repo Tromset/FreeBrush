@@ -326,9 +326,57 @@ body.drawing.text-tool.over-text {
   position: relative;
   display: none;
 }
-body.drawing.text-tool #textbar {
+/* Barre Texte : outil Texte, texte en cours de frappe ou textes sélectionnés. */
+body.drawing.text-tool #textbar,
+body.drawing.editing #textbar,
+body.drawing.sel-text #textbar {
   display: flex;
   animation: scard-pop 460ms var(--ease-pop);
+}
+
+/* ---------------- Sélection ---------------- */
+body.drawing.select-tool {
+  cursor: default;
+}
+
+/* Pilule posée au-dessus de la sélection : nombre d'éléments, dupliquer, supprimer. */
+#selbar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  height: 38px;
+  gap: 2px;
+  padding: 0 4px 0 12px;
+  border-radius: 20px;
+  transition: opacity 120ms ease-out;
+}
+#selbar[hidden] {
+  display: none;
+}
+#selbar.busy {
+  opacity: 0;
+  pointer-events: none;
+}
+#selbar .sep {
+  height: 16px;
+  margin: 0 4px;
+}
+#selbar .tbtn {
+  width: 30px;
+  height: 30px;
+}
+#selbar .tbtn svg.icon {
+  width: 16px;
+  height: 16px;
+}
+#sel-del:hover {
+  color: #dc2626;
+}
+#selcount {
+  font-size: var(--text-label);
+  color: var(--s-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .tbtn.sm {
