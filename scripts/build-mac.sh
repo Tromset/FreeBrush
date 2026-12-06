@@ -90,7 +90,20 @@ if [ "$DMG" = 1 ]; then
   ln -s /Applications "$STAGE/Applications"
   cp scripts/dmg-lisez-moi.txt "$STAGE/Si macOS bloque l’ouverture.txt"
   rm -f "$DMG_PATH"
-  hdiutil create -volname "FreeBrush" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG_PATH" >/dev/null
+  # macOS (antivirus XProtect, Spotlight) bloque parfois l'image en cours d'écriture :
+  # hdiutil échoue alors avec « Resource busy ». Fréquent sur les Mac de GitHub.
+  # On réessaie un peu plus tard.
+  TRIES=5
+  for TRY in $(seq 1 "$TRIES"); do
+    hdiutil create -volname "FreeBrush" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DMG_PATH" >/dev/null && break
+    if [ "$TRY" -eq "$TRIES" ]; then
+      echo "✦ hdiutil échoue toujours après $TRIES essais" >&2
+      exit 1
+    fi
+    echo "✦ hdiutil occupé, nouvel essai dans $((TRY * 5)) s ($TRY/$TRIES)"
+    rm -f "$DMG_PATH"
+    sleep $((TRY * 5))
+  done
   rm -rf "$STAGE"
   echo "✦ Prêt à partager : $DMG_PATH ($(du -sh "$DMG_PATH" | cut -f1))"
 fi
