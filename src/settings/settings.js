@@ -247,6 +247,7 @@ function renderTextPreview(sizePx = settings.textSize) {
 // Liste des raccourcis
 // ---------------------------------------------------------------------------
 const KEYS = [
+  ['select', 'Sélection : clic, ou glisser dans le vide', ['V']],
   ['pen', 'Stylo', ['P']],
   ['highlighter', 'Surligneur', ['H']],
   ['arrow', 'Flèche', ['A']],
@@ -256,11 +257,23 @@ const KEYS = [
   ['eraser', 'Gomme (efface trait par trait)', ['E']],
   ['palette', 'Couleurs', ['1', '…', '8']],
   ['pen', 'Épaisseur', ['[', ']']],
-  ['arrow', 'Contraindre (angle 15°, carré, cercle)', ['⇧']],
+  ['arrow', 'Contraindre pendant le tracé (angle 15°, carré, cercle)', ['⇧']],
   ['undo', 'Annuler', [MOD, 'Z']],
   ['redo', 'Rétablir', [MOD, '⇧', 'Z']],
   ['trash', 'Tout effacer', ['C']],
   ['x', 'Quitter le mode dessin', ['Échap']],
+];
+const SELECT_KEYS_LIST = [
+  ['select', 'Sélectionner au rectangle, depuis n’importe quel outil', ['⇧', 'glisser']],
+  ['select', 'Ajouter ou retirer un élément', ['⇧', 'clic']],
+  ['select', 'Tout sélectionner', [MOD, 'A']],
+  ['move', 'Déplacer : glisser la sélection (⇧ : à l’horizontale ou à la verticale)', []],
+  ['move', 'Déplacer au clavier (⇧ : 10 px)', ['←', '↑', '→', '↓']],
+  ['scale', 'Redimensionner : tirer une poignée (⇧ : proportions, ⌥ : depuis le centre)', []],
+  ['trash', 'Supprimer la sélection', ['⌫']],
+  ['copy', 'Dupliquer la sélection', [MOD, 'D']],
+  ['palette', 'Couleur, épaisseur, style de texte : s’appliquent à toute la sélection', []],
+  ['x', 'Désélectionner', ['Échap']],
 ];
 const TEXT_KEYS_LIST = [
   ['text', 'Valider le texte', ['Échap']],
@@ -281,6 +294,7 @@ const keyRows = (list) =>
     )
     .join('');
 $('#keys-list').innerHTML = keyRows(KEYS);
+$('#select-keys-list').innerHTML = keyRows(SELECT_KEYS_LIST);
 $('#text-keys-list').innerHTML = keyRows(TEXT_KEYS_LIST);
 
 // ---------------------------------------------------------------------------
