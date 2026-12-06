@@ -114,6 +114,7 @@ let overlay = null;
 let overlayReady = null;
 let overlayDisplayId = null;
 let mode = 'off'; // off | draw | persist
+let mouseMode = false; // mode souris : en mode dessin, les clics traversent l'overlay
 let strokeCount = 0;
 
 function ensureOverlay() {
@@ -133,6 +134,8 @@ function ensureOverlay() {
     skipTaskbar: true,
     enableLargerThanScreen: true,
     roundedCorners: false,
+    // Mode souris : le premier clic sur la barre d'outils compte, même fenêtre inactive.
+    acceptFirstMouse: true,
     ...(isMac ? { type: 'panel' } : {}),
     webPreferences: {
       preload: PRELOAD,
@@ -149,6 +152,7 @@ function ensureOverlay() {
   overlay.on('closed', () => {
     overlay = null;
     mode = 'off';
+    mouseMode = false;
     strokeCount = 0;
     updateTray();
   });
@@ -167,6 +171,7 @@ async function enterDraw(opts = {}) {
   overlayDisplayId = display.id;
   ov.setBounds(display.bounds);
   ov.setIgnoreMouseEvents(false);
+  mouseMode = false;
 
   // Marges pour que la barre d'outils ne passe pas sous le Dock / la barre de menus.
   const insets = {
@@ -187,6 +192,7 @@ async function enterDraw(opts = {}) {
 
 function exitDraw() {
   if (!overlay || mode !== 'draw') return;
+  mouseMode = false;
   if (settings.keepDrawings && strokeCount > 0) {
     // Les dessins restent affichés, mais les clics traversent l'overlay.
     mode = 'persist';
@@ -212,8 +218,29 @@ function clearDrawings() {
 }
 
 function toggleDraw() {
-  if (mode === 'draw') exitDraw();
+  // En mode souris, le raccourci reprend le dessin plutôt que de le quitter.
+  if (mode === 'draw' && mouseMode) resumeDrawing();
+  else if (mode === 'draw') exitDraw();
   else enterDraw();
+}
+
+// Mode souris : les clics et la frappe vont aux autres apps ; seule la barre d'outils
+// reste cliquable (l'overlay suit le survol grâce à `forward`).
+function setMouseMode(on) {
+  if (!overlay || mode !== 'draw') return;
+  mouseMode = on;
+  if (on) {
+    overlay.setIgnoreMouseEvents(true, { forward: true });
+  } else {
+    overlay.setIgnoreMouseEvents(false);
+    overlay.focus(); // les raccourcis du mode dessin répondent de nouveau
+  }
+  updateTray();
+}
+
+function resumeDrawing() {
+  if (!overlay || mode !== 'draw' || !mouseMode) return;
+  overlay.webContents.send('overlay:resume');
 }
 
 // Ouvre le mode dessin directement sur l'outil Texte.
@@ -300,11 +327,12 @@ function buildAppMenu() {
     {
       label: 'Dessin',
       submenu: [
+        ...(drawing && mouseMode ? [{ label: 'Reprendre le dessin', accelerator: settings.shortcut || undefined, registerAccelerator: false, click: resumeDrawing }] : []),
         {
           label: drawing ? 'Quitter le mode dessin' : 'Activer le mode dessin',
-          accelerator: settings.shortcut || undefined,
+          accelerator: drawing && mouseMode ? undefined : settings.shortcut || undefined,
           registerAccelerator: false,
-          click: toggleDraw,
+          click: () => (drawing ? exitDraw() : enterDraw()),
         },
         { label: 'Écrire sur l’écran', click: startWriting },
         { label: 'Effacer les dessins', enabled: strokeCount > 0, click: clearDrawings },
@@ -342,11 +370,12 @@ function updateTray() {
   tray.setToolTip(`FreeBrush — ${prettyShortcut(settings.shortcut)} pour dessiner`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      ...(drawing && mouseMode ? [{ label: 'Reprendre le dessin', accelerator: settings.shortcut || undefined, registerAccelerator: false, click: resumeDrawing }] : []),
       {
         label: drawing ? 'Quitter le mode dessin' : 'Activer le mode dessin',
-        accelerator: settings.shortcut || undefined,
+        accelerator: drawing && mouseMode ? undefined : settings.shortcut || undefined,
         registerAccelerator: false,
-        click: toggleDraw,
+        click: () => (drawing ? exitDraw() : enterDraw()),
       },
       { label: 'Écrire sur l’écran', click: startWriting },
       { label: 'Effacer les dessins', enabled: strokeCount > 0, click: clearDrawings },
@@ -397,6 +426,13 @@ ipcMain.handle('app:info', () => ({
 
 ipcMain.on('draw:toggle', toggleDraw);
 ipcMain.on('overlay:exit', exitDraw);
+ipcMain.on('overlay:mouse-mode', (_e, on) => setMouseMode(!!on));
+// Survol de la barre en mode souris : elle capte les clics, le reste de l'écran les laisse passer.
+ipcMain.on('overlay:through', (_e, through) => {
+  if (!overlay || mode !== 'draw' || !mouseMode) return;
+  if (through) overlay.setIgnoreMouseEvents(true, { forward: true });
+  else overlay.setIgnoreMouseEvents(false);
+});
 ipcMain.on('overlay:count', (_e, n) => {
   const changed = (strokeCount > 0) !== (n > 0);
   strokeCount = n;

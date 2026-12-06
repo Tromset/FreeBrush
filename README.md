@@ -83,7 +83,8 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 
 | Touche          | Action                                  |
 | --------------- | --------------------------------------- |
-| `V`             | sélection (voir plus bas)               |
+| `M`             | souris : cliquer et écrire dans les autres apps (voir plus bas) |
+| `V`             | sélection, icône en forme de mire (voir plus bas) |
 | `P`             | stylo                                   |
 | `H`             | surligneur                              |
 | `A`             | flèche                                  |
@@ -98,6 +99,15 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `⌘Z` / `⌘⇧Z`    | annuler / rétablir                      |
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
+
+## Mode souris
+
+L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans le quitter : les dessins et la barre d'outils restent à l'écran, mais les clics et la frappe vont aux apps en dessous. On peut cliquer dans une fenêtre, écrire dans un champ, faire défiler une page, puis reprendre l'annotation.
+
+- la barre d'outils reste cliquable : choisis un outil pour reprendre le dessin ;
+- le raccourci du mode dessin (**⌃⇧D** par défaut) reprend le dernier outil au lieu de quitter ; « Reprendre le dessin » est aussi dans la barre de menus ;
+- le liseré rose s'estompe tant que le mode souris est actif ;
+- le mode souris n'est pas mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
 
 ## Sélectionner, déplacer, redimensionner, pivoter, supprimer
 

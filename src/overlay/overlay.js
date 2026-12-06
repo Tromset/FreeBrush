@@ -17,6 +17,7 @@ const toastEl = $('#toast');
 const PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
 const SIZES = [3, 6, 12];
 const TOOLS = [
+  { id: 'mouse', label: 'Souris : cliquer et écrire dans les autres apps', key: 'M' },
   { id: 'select', label: 'Sélection', key: 'V' },
   { id: 'pen', label: 'Stylo', key: 'P' },
   { id: 'highlighter', label: 'Surligneur', key: 'H' },
@@ -71,6 +72,8 @@ let gesture = null; // rectangle de sélection, déplacement, redimensionnement 
 let selAngle = 0; // orientation du cadre de la sélection (radians)
 let mods = { shift: false, alt: false };
 let hoverCur = ''; // curseur système au survol de la sélection ('' : anneau du pinceau)
+let lastDrawTool = 'pen'; // outil à reprendre en quittant le mode souris
+let overBar = false; // pointeur au-dessus d'une barre (utile en mode souris)
 let selHintShown = false;
 let lastId = 0;
 const newId = () => ++lastId;
@@ -1221,7 +1224,7 @@ function updateHover() {
       if (h) c = handleCursor(h.id);
       else if (onSelection(pointer)) c = 'move';
     }
-    if (!c && state.tool === 'select') c = itemAt(pointer) ? 'move' : 'default';
+    if (!c && state.tool === 'select') c = itemAt(pointer) ? 'move' : 'crosshair';
   }
   setHoverCursor(c);
 }
@@ -1389,9 +1392,10 @@ function updateCursorStyle() {
   if (state.tool === 'eraser') cursorEl.classList.add('eraser');
   if (state.tool === 'highlighter') cursorEl.classList.add('highlighter');
   cursorEl.style.setProperty('--cursor-color', state.color);
-  cursorEl.classList.toggle('visible', !overUI && !hoverCur && state.tool !== 'text' && state.tool !== 'select');
+  cursorEl.classList.toggle('visible', !overUI && !hoverCur && !['text', 'select', 'mouse'].includes(state.tool));
   document.body.classList.toggle('text-tool', state.tool === 'text');
   document.body.classList.toggle('select-tool', state.tool === 'select');
+  document.body.classList.toggle('mouse-tool', state.tool === 'mouse');
   if (state.tool !== 'text') document.body.classList.remove('over-text');
   moveCursor();
 }
@@ -1404,6 +1408,15 @@ const textbar = $('#textbar');
 const selbar = $('#selbar');
 const selCount = $('#selcount');
 for (const el of [bar, textbar, selbar]) {
+  // mouseenter / mouseleave : seuls événements transmis quand les clics traversent la fenêtre.
+  el.addEventListener('mouseenter', () => {
+    overBar = true;
+    if (state.tool === 'mouse') api.setPointerThrough(false);
+  });
+  el.addEventListener('mouseleave', () => {
+    overBar = false;
+    if (state.tool === 'mouse') api.setPointerThrough(true);
+  });
   el.addEventListener('pointerenter', () => {
     overUI = true;
     setHoverCursor('');
@@ -1527,7 +1540,13 @@ function setState(patch, { persist = true } = {}) {
     if (gesture) cancelGesture();
     // Les outils de dessin repartent d'une feuille sans sélection ; l'outil Sélection la garde.
     if (state.tool !== 'select') setSelection([]);
+    if (state.tool === 'mouse' || prevTool === 'mouse') {
+      api.setMouseMode(state.tool === 'mouse');
+      // Le clic qui a choisi le mode souris vient de la barre : elle doit rester cliquable.
+      if (state.tool === 'mouse' && overBar) api.setPointerThrough(false);
+    }
   }
+  if (state.tool !== 'mouse') lastDrawTool = state.tool;
   if (edit) styleEditor();
   updateBar();
   updateCursorStyle();
@@ -1535,8 +1554,12 @@ function setState(patch, { persist = true } = {}) {
   if (state.tool !== prevTool && mode === 'draw' && settings.showHints) {
     if (state.tool === 'text') showTextHint();
     else if (state.tool === 'select') showSelectHint();
+    else if (state.tool === 'mouse') showMouseHint();
   }
-  if (persist) api.setSettings({ tool: state.tool, color: state.color, size: state.size });
+  // Le mode souris n'est jamais mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
+  if (persist) {
+    api.setSettings({ ...(state.tool !== 'mouse' && { tool: state.tool }), color: state.color, size: state.size });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1900,6 +1923,20 @@ function showSelectHint() {
   );
 }
 
+// « Control+Shift+D » → « ⌃⇧D »
+function prettyAccel(acc) {
+  const map = { control: '⌃', ctrl: '⌃', shift: '⇧', alt: '⌥', option: '⌥', command: '⌘', cmd: '⌘', commandorcontrol: '⌘', cmdorctrl: '⌘', super: '⌘', meta: '⌘' };
+  return String(acc || '')
+    .split('+')
+    .map((k) => map[k.toLowerCase()] || k.toUpperCase())
+    .join('');
+}
+
+function showMouseHint() {
+  const sc = settings.shortcut ? ` ou <kbd>${prettyAccel(settings.shortcut)}</kbd>` : '';
+  hint(`Mode souris : clique et écris dans tes apps · choisis un outil${sc} pour reprendre le dessin`, 4200);
+}
+
 function showSelectionHint() {
   hint(
     `Glisse pour déplacer · poignées : redimensionner · poignée ronde : pivoter · <kbd>⌫</kbd> supprimer · <kbd>Échap</kbd> désélectionner`,
@@ -2056,7 +2093,7 @@ function applySettings(s) {
   if (!selHasText()) loadTextDefaults();
   setState(
     {
-      tool: settings.tool || state.tool,
+      tool: state.tool === 'mouse' ? 'mouse' : settings.tool || state.tool,
       color: settings.color || state.color,
       size: Number(settings.size) || state.size,
     },
@@ -2074,6 +2111,7 @@ api.onMode((m, s, insets, opts) => {
     if (gesture) cancelGesture();
     setSelection([]);
     setHoverCursor('');
+    if (state.tool === 'mouse') setState({ tool: lastDrawTool }, { persist: false });
   }
   mode = m;
   if (s) applySettings(s);
@@ -2091,7 +2129,10 @@ api.onMode((m, s, insets, opts) => {
     overUI = false;
     selHintShown = false;
     updateCursorStyle();
-    if (settings.showHints) (state.tool === 'text' ? showTextHint : state.tool === 'select' ? showSelectHint : showHint)();
+    if (settings.showHints) {
+      const show = { text: showTextHint, select: showSelectHint, mouse: showMouseHint }[state.tool] || showHint;
+      show();
+    }
     window.focus();
   } else {
     current = null;
@@ -2104,6 +2145,10 @@ api.onMode((m, s, insets, opts) => {
 });
 
 api.onClear(resetAll);
+// Raccourci global pendant le mode souris : on reprend le dernier outil de dessin.
+api.onResume(() => {
+  if (mode === 'draw' && state.tool === 'mouse') setState({ tool: lastDrawTool });
+});
 
 buildBar();
 buildTextBar();

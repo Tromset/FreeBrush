@@ -247,6 +247,7 @@ function renderTextPreview(sizePx = settings.textSize) {
 // Liste des raccourcis
 // ---------------------------------------------------------------------------
 const KEYS = [
+  ['mouse', 'Souris : cliquer et écrire dans les autres apps sans quitter le mode dessin', ['M']],
   ['select', 'Sélection : clic, ou glisser dans le vide', ['V']],
   ['pen', 'Stylo', ['P']],
   ['highlighter', 'Surligneur', ['H']],

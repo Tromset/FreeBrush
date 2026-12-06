@@ -20,5 +20,9 @@ contextBridge.exposeInMainWorld('freebrush', {
     ipcRenderer.on('overlay:mode', (_e, mode, settings, insets, opts) => cb(mode, settings, insets, opts)),
   onClear: (cb) => ipcRenderer.on('overlay:clear', () => cb()),
   exit: () => ipcRenderer.send('overlay:exit'),
+  // Mode souris : les clics traversent l'overlay, sauf sur la barre d'outils.
+  setMouseMode: (on) => ipcRenderer.send('overlay:mouse-mode', !!on),
+  setPointerThrough: (through) => ipcRenderer.send('overlay:through', !!through),
+  onResume: (cb) => ipcRenderer.on('overlay:resume', () => cb()),
   reportCount: (n) => ipcRenderer.send('overlay:count', n),
 });
