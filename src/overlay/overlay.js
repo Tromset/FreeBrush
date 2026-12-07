@@ -1,6 +1,7 @@
 const api = window.freebrush;
 const ICONS = window.FB_ICONS;
 const FONTS = window.FB_FONTS;
+const COLORS = window.FB_COLORS;
 const isMac = api.platform === 'darwin';
 const $ = (s) => document.querySelector(s);
 
@@ -13,8 +14,9 @@ const stage = $('#stage');
 const hintEl = $('#hint');
 const toastEl = $('#toast');
 
-// Palette tirée des couleurs de Handy (+ un bleu, utile pour annoter).
-const PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
+// Couleurs des touches 1 à 8 : celles de Handy par défaut, modifiables depuis la palette.
+let palette = COLORS.DEFAULT_PALETTE.slice();
+let recentColors = [];
 const SIZES = [3, 6, 12];
 const TOOLS = [
   { id: 'mouse', label: 'Souris : cliquer et écrire dans les autres apps', key: 'M' },
@@ -50,7 +52,8 @@ const TEXT_BGS = [
 
 let state = {
   tool: 'pen',
-  color: PALETTE[0],
+  color: palette[0],
+  opacity: 1,
   size: 6,
   text: { font: 'system', size: 32, bold: false, italic: false, underline: false, align: 'left', bg: 'none' },
 };
@@ -134,7 +137,54 @@ function rectOf(a, b) {
   };
 }
 
+const opacityOf = (s) => s.opacity ?? 1;
+
+// Calque de travail : une flèche ou un texte semi-transparent est dessiné opaque puis posé
+// d'un coup, sinon les morceaux qui se chevauchent (pointe, contour, fond) se verraient.
+const flat = document.createElement('canvas');
+const fctx = flat.getContext('2d');
+function drawFlattened(ctx, s) {
+  const c = ctx.canvas;
+  if (flat.width !== c.width || flat.height !== c.height) {
+    flat.width = c.width;
+    flat.height = c.height;
+  }
+  if (s.tool === 'text') layoutOf(s); // mise en page gardée en cache sur l'élément
+  const T = ctx.getTransform();
+  // Pas de cache ici : la flèche en cours de tracé change à chaque mouvement.
+  let pts = [s.from, s.to];
+  if (s.tool === 'text') {
+    const r = textBox(s);
+    const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+    pts = [
+      { x: r.x, y: r.y },
+      { x: r.x + r.w, y: r.y },
+      { x: r.x + r.w, y: r.y + r.h },
+      { x: r.x, y: r.y + r.h },
+    ].map((p) => rotatePoint(p, s.angle || 0, c));
+  }
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  const m = s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4;
+  const x = Math.max(0, Math.floor((b.x0 - m) * T.a + T.e));
+  const y = Math.max(0, Math.floor((b.y0 - m) * T.d + T.f));
+  const w = Math.min(c.width, Math.ceil((b.x1 + m) * T.a + T.e)) - x;
+  const h = Math.min(c.height, Math.ceil((b.y1 + m) * T.d + T.f)) - y;
+  if (w <= 0 || h <= 0) return;
+  fctx.setTransform(1, 0, 0, 1, 0, 0);
+  fctx.clearRect(x, y, w, h);
+  fctx.setTransform(T);
+  drawStroke(fctx, { ...s, opacity: 1 });
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = opacityOf(s);
+  ctx.drawImage(flat, x, y, w, h, x, y, w, h);
+  ctx.restore();
+}
+
 function drawStroke(ctx, s) {
+  if (opacityOf(s) < 1 && (s.tool === 'text' || s.tool === 'arrow')) return drawFlattened(ctx, s);
   if (s.tool === 'text') return drawText(ctx, s);
   ctx.save();
   ctx.lineCap = 'round';
@@ -142,7 +192,7 @@ function drawStroke(ctx, s) {
   ctx.strokeStyle = s.color;
   ctx.fillStyle = s.color;
   ctx.lineWidth = lineWidthOf(s);
-  if (s.tool === 'highlighter') ctx.globalAlpha = 0.35;
+  ctx.globalAlpha = (s.tool === 'highlighter' ? 0.35 : 1) * opacityOf(s);
 
   switch (s.tool) {
     case 'pen':
@@ -199,13 +249,7 @@ const lineHeightOf = (size) => Math.round(size * 1.25);
 const padOf = (size) => Math.round(size * 0.3);
 const clampTextSize = (n) => Math.max(TEXT_MIN, Math.min(TEXT_MAX, Math.round(Number(n) || 0)));
 
-function contrastOf(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex));
-  if (!m) return '#ffffff';
-  const n = parseInt(m[1], 16);
-  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
-  return lum > 0.6 ? '#0f0f0f' : '#ffffff';
-}
+const contrastOf = COLORS.contrastOf;
 
 function layoutText(s) {
   bctx.save();
@@ -1249,6 +1293,7 @@ live.addEventListener('pointerdown', (e) => {
   pointer = p;
   mods = { shift: e.shiftKey, alt: e.altKey };
   closeFontPop();
+  closeColorPop();
   if (edit) {
     // Un clic hors de l'éditeur valide le texte en cours.
     commitEditor();
@@ -1280,7 +1325,16 @@ live.addEventListener('pointerdown', (e) => {
     eraseAt(p);
     return;
   }
-  current = { id: newId(), tool: state.tool, color: state.color, size: state.size, points: [p], from: p, to: p };
+  current = {
+    id: newId(),
+    tool: state.tool,
+    color: state.color,
+    ...(state.opacity < 1 && { opacity: state.opacity }),
+    size: state.size,
+    points: [p],
+    from: p,
+    to: p,
+  };
   if (deselected) current.afterDeselect = true;
   renderLive();
 });
@@ -1365,6 +1419,7 @@ function endGesture() {
   snapshot();
   strokes.push(s);
   commit();
+  noteColorUsed(s.color);
 }
 live.addEventListener('pointerup', endGesture);
 live.addEventListener('pointercancel', endGesture);
@@ -1454,13 +1509,6 @@ function buildBar() {
     tools.append(b);
   }
 
-  const colors = $('#colors');
-  PALETTE.forEach((c, i) => {
-    const b = button('swatch', '<i></i>', `Couleur ${i + 1}`, () => pickColor(c));
-    b.style.setProperty('--c', c);
-    b.dataset.color = c;
-    colors.append(b);
-  });
 
   const sizes = $('#sizes');
   SIZES.forEach((sz, i) => {
@@ -1481,6 +1529,9 @@ function buildBar() {
   actions.children[0].id = 'undo';
   actions.children[1].id = 'redo';
   actions.children[2].id = 'clear';
+
+  buildColorPop();
+  renderPalette();
 
   const close = $('#close');
   close.innerHTML = ICONS.x;
@@ -1503,10 +1554,101 @@ function buildBar() {
   });
 }
 
-// Avec une sélection, la couleur et l'épaisseur choisies s'appliquent aussi à elle.
+// Cases de couleur : celles de la barre (touches 1 à 8) et celles de la palette.
+// Clic droit sur une case de la palette : on y range la couleur actuelle.
+function swatchButton(c, title, onPick, onStore) {
+  const b = button('swatch', '<i></i>', title, () => onPick(c));
+  b.style.setProperty('--c', c);
+  b.dataset.color = c;
+  if (onStore) {
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      onStore();
+    });
+  }
+  return b;
+}
+
+function renderPalette() {
+  const slot = (c, i) =>
+    swatchButton(c, `Couleur ${i + 1} · clic droit : y ranger la couleur actuelle`, pickColor, () => storeInPalette(i));
+  $('#colors').replaceChildren(...palette.map(slot));
+  $('#cp-palette').replaceChildren(...palette.map(slot));
+  $('#cp-reset').hidden = palette.every((c, i) => COLORS.same(c, COLORS.DEFAULT_PALETTE[i]));
+  updateBar();
+}
+
+function storeInPalette(i) {
+  const c = COLORS.normalize(state.color);
+  if (!c) return;
+  palette = palette.map((p, j) => (j === i ? c : p));
+  api.setSettings({ palette });
+  renderPalette();
+  toast(`Couleur rangée sur la touche <kbd>${i + 1}</kbd>`, 1400);
+}
+
+function resetPalette() {
+  palette = COLORS.DEFAULT_PALETTE.slice();
+  api.setSettings({ palette });
+  renderPalette();
+  toast('Palette d’origine rétablie', 1400);
+}
+
+// Couleurs récentes : celles avec lesquelles on a dessiné, hors palette.
+function noteColorUsed(c) {
+  c = COLORS.normalize(c);
+  if (!c || palette.some((p) => COLORS.same(p, c)) || COLORS.same(recentColors[0], c)) return;
+  recentColors = [c, ...recentColors.filter((r) => !COLORS.same(r, c))].slice(0, COLORS.RECENT_MAX);
+  api.setSettings({ recentColors });
+  if (!colorPop.hidden) renderColorPop();
+}
+
+// Couleur et opacité. Pendant un glissé (roue, curseurs, saisie), previewStyle montre le
+// résultat en direct, sélection comprise ; commitStyle l'enregistre en une seule étape
+// d'annulation.
+let styleDraft = null;
+
+function previewStyle(patch) {
+  if (!styleDraft) styleDraft = { prev: strokes };
+  setState(patch, { persist: false });
+  if (!selected.size) return;
+  const prev = styleDraft.prev;
+  const next = prev.map((s) => {
+    if (!selected.has(s.id)) return s;
+    const n = { ...s };
+    if ('color' in patch) n.color = patch.color;
+    if ('opacity' in patch) {
+      if (patch.opacity < 1) n.opacity = patch.opacity;
+      else delete n.opacity;
+    }
+    return n.color === s.color && opacityOf(n) === opacityOf(s) ? s : n;
+  });
+  strokes = next.some((s, i) => s !== prev[i]) ? next : prev;
+  redraw();
+  renderLive();
+}
+
+function commitStyle() {
+  const d = styleDraft;
+  if (!d) return;
+  styleDraft = null;
+  if (strokes !== d.prev) {
+    pushHistory(d.prev);
+    commit();
+    noteColorUsed(state.color);
+  }
+  api.setSettings({ color: state.color, opacity: state.opacity });
+}
+
+// Avec une sélection, la couleur, l'opacité et l'épaisseur choisies s'appliquent aussi à elle.
 function pickColor(c) {
-  setState({ color: c });
-  applyToSelection((s) => (s.color === c ? s : { ...s, color: c }));
+  previewStyle({ color: c });
+  commitStyle();
+}
+
+function pickOpacity(o) {
+  previewStyle({ opacity: COLORS.clampOpacity(o) });
+  commitStyle();
 }
 
 function pickSize(sz) {
@@ -1516,8 +1658,9 @@ function pickSize(sz) {
 
 function updateBar() {
   for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === state.tool);
-  for (const b of document.querySelectorAll('[data-color]'))
-    b.classList.toggle('active', b.dataset.color.toLowerCase() === String(state.color).toLowerCase());
+  for (const b of document.querySelectorAll('[data-color]')) b.classList.toggle('active', COLORS.same(b.dataset.color, state.color));
+  updatePaletteButton();
+  if (!colorPop.hidden) renderColorPop();
   for (const b of document.querySelectorAll('[data-size]')) b.classList.toggle('active', Number(b.dataset.size) === state.size);
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
@@ -1558,7 +1701,12 @@ function setState(patch, { persist = true } = {}) {
   }
   // Le mode souris n'est jamais mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
   if (persist) {
-    api.setSettings({ ...(state.tool !== 'mouse' && { tool: state.tool }), color: state.color, size: state.size });
+    api.setSettings({
+      ...(state.tool !== 'mouse' && { tool: state.tool }),
+      color: state.color,
+      opacity: state.opacity,
+      size: state.size,
+    });
   }
 }
 
@@ -1590,6 +1738,7 @@ function styleEditor() {
   editor.style.setProperty('--ul', `${Math.max(1, t.size / 16)}px`);
   editor.style.setProperty('--ul-off', `${Math.max(2, t.size * 0.1)}px`);
   editor.style.setProperty('--r', `${Math.max(4, pad * 0.8)}px`);
+  editor.style.opacity = state.opacity;
   editor.dataset.bg = t.bg;
 }
 
@@ -1621,6 +1770,7 @@ function openEditor(p, index = -1, initial = '') {
     const s = strokes[index];
     // On reprend le style du texte modifié, sans toucher aux réglages par défaut.
     state.color = s.color;
+    state.opacity = opacityOf(s);
     state.text = { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, align: s.align, bg: s.bg };
     strokes = strokes.filter((_, j) => j !== index);
     redraw();
@@ -1671,10 +1821,15 @@ function commitEditor() {
     return;
   }
   const s = { id: e.orig ? e.orig.id : newId(), tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
+  if (state.opacity < 1) s.opacity = state.opacity;
   if (e.angle) s.angle = e.angle;
   const o = e.orig;
   const unchanged =
-    o && o.text === s.text && o.color === s.color && Object.keys(TEXT_KEYS).every((k) => o[k] === s[k]);
+    o &&
+    o.text === s.text &&
+    o.color === s.color &&
+    opacityOf(o) === opacityOf(s) &&
+    Object.keys(TEXT_KEYS).every((k) => o[k] === s[k]);
   if (unchanged) {
     strokes = e.snap;
     commit();
@@ -1683,6 +1838,7 @@ function commitEditor() {
   strokes.splice(Math.min(e.index, strokes.length), 0, s);
   pushHistory(e.snap);
   commit();
+  noteColorUsed(s.color);
 }
 
 editor.addEventListener('input', syncEmpty);
@@ -1781,6 +1937,7 @@ function renderFontList() {
 }
 
 async function openFontPop() {
+  closeColorPop();
   fontPop.hidden = false;
   fontSearch.value = '';
   renderFontList();
@@ -1884,6 +2041,299 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 // ---------------------------------------------------------------------------
+// Palette de couleurs (bouton palette, touche K) : roue chromatique, luminosité,
+// saturation, opacité, hex / RVB, pipette, harmonies, récentes et palette 1 à 8.
+// ---------------------------------------------------------------------------
+const paletteBtn = $('#palette-btn');
+const colorPop = $('#color-pop');
+const wheelWrap = $('#cp-wheel-wrap');
+const wheel = $('#cp-wheel');
+const knob = $('#cp-knob');
+const hexIn = $('#cp-hex');
+const rgbIn = { r: $('#cp-r'), g: $('#cp-g'), b: $('#cp-b') };
+const vIn = $('#cp-v');
+const sIn = $('#cp-s');
+const aIn = $('#cp-a');
+const WHEEL = 168; // diamètre de la roue (px)
+
+// hsv : position sur la roue. Gardée à part pour que le noir ou un gris ne fassent pas
+// perdre la teinte choisie. base : couleur d'où partent les harmonies.
+const picker = { hsv: { h: 330, s: 0.6, v: 0.85 }, color: null, kind: 'complement', base: null, pick: null, before: null };
+
+function drawWheel() {
+  const dpr = window.devicePixelRatio || 1;
+  const px = Math.round(WHEEL * dpr);
+  if (wheel.width === px) return;
+  wheel.width = wheel.height = px;
+  const ctx = wheel.getContext('2d');
+  const img = ctx.createImageData(px, px);
+  const R = px / 2;
+  for (let y = 0; y < px; y++) {
+    for (let x = 0; x < px; x++) {
+      const dx = x + 0.5 - R;
+      const dy = y + 0.5 - R;
+      const r = Math.hypot(dx, dy);
+      if (r > R) continue;
+      const h = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+      const c = COLORS.hsvToRgb({ h, s: r / R, v: 1 });
+      const i = (y * px + x) * 4;
+      img.data[i] = c.r;
+      img.data[i + 1] = c.g;
+      img.data[i + 2] = c.b;
+      img.data[i + 3] = Math.round(Math.min(1, R - r) * 255); // bord lissé
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// La couleur a changé ailleurs (touches, barre, réglages) : la roue la rejoint.
+function syncPicker() {
+  if (COLORS.same(state.color, picker.color)) return;
+  const hsv = COLORS.toHsv(state.color);
+  if (hsv.v === 0) {
+    hsv.h = picker.hsv.h;
+    hsv.s = picker.hsv.s;
+  } else if (hsv.s === 0) {
+    hsv.h = picker.hsv.h;
+  }
+  picker.hsv = hsv;
+  picker.color = state.color;
+}
+
+// Modifie la position sur la roue ; live : pendant un glissé (enregistré au relâché).
+function setHsv(patch, live = true) {
+  picker.hsv = { ...picker.hsv, ...patch };
+  const c = COLORS.fromHsv(picker.hsv);
+  picker.color = c;
+  previewStyle({ color: c });
+  if (!live) commitStyle();
+}
+
+function setFromPopover(c) {
+  picker.color = null; // la roue se recale sur la couleur choisie
+  pickColor(c);
+}
+
+function updatePaletteButton() {
+  const custom = !palette.some((c) => COLORS.same(c, state.color));
+  paletteBtn.classList.toggle('custom', custom);
+  paletteBtn.classList.toggle('open', !colorPop.hidden);
+  paletteBtn.style.setProperty('--c', COLORS.withAlpha(state.color, state.opacity));
+  paletteBtn.title = `Palette de couleurs (K)${custom ? ` · couleur actuelle #${state.color.slice(1).toUpperCase()}` : ''}`;
+}
+
+const pct = (n) => `${Math.round(n * 100)} %`;
+
+function paintSwatches(el, list, onPick) {
+  el.replaceChildren(
+    ...list.map((c) => {
+      const b = swatchButton(c, `#${c.slice(1).toUpperCase()}`, onPick);
+      b.classList.toggle('active', COLORS.same(c, state.color));
+      return b;
+    })
+  );
+}
+
+function renderColorPop() {
+  syncPicker();
+  drawWheel();
+  const { h, s, v } = picker.hsv;
+  const color = state.color;
+  const rgb = COLORS.toRgb(color);
+  const pure = COLORS.fromHsv({ h, s: 1, v: 1 });
+  const bright = COLORS.fromHsv({ h, s, v: 1 });
+
+  // Roue : le point suit la teinte et la saturation ; un voile suit la luminosité.
+  const rad = (h * Math.PI) / 180;
+  const r = (s * WHEEL) / 2;
+  knob.style.transform = `translate(${WHEEL / 2 + Math.cos(rad) * r}px, ${WHEEL / 2 + Math.sin(rad) * r}px)`;
+  knob.style.setProperty('--c', color);
+  $('#cp-shade').style.opacity = Math.min(0.72, 1 - v);
+
+  // Aperçu avant / après, champs hex et RVB (sauf celui en cours de frappe).
+  $('#cp-before').style.setProperty('--c', COLORS.withAlpha(picker.before || color, picker.beforeOpacity ?? 1));
+  $('#cp-now').style.setProperty('--c', COLORS.withAlpha(color, state.opacity));
+  if (document.activeElement !== hexIn) hexIn.value = color.slice(1).toUpperCase();
+  for (const k of ['r', 'g', 'b']) if (document.activeElement !== rgbIn[k]) rgbIn[k].value = rgb[k];
+
+  // Curseurs : chacun montre la plage de couleurs qu'il parcourt.
+  vIn.value = Math.round(v * 100);
+  vIn.style.setProperty('--track', `linear-gradient(to right, #000, ${bright})`);
+  $('#cp-v-val').textContent = pct(v);
+  sIn.value = Math.round(s * 100);
+  sIn.style.setProperty('--track', `linear-gradient(to right, ${COLORS.fromHsv({ h, s: 0, v })}, ${COLORS.fromHsv({ h, s: 1, v })})`);
+  $('#cp-s-val').textContent = pct(s);
+  aIn.value = Math.round(state.opacity * 100);
+  aIn.style.setProperty('--c', color);
+  $('#cp-a-val').textContent = pct(state.opacity);
+  for (const el of [vIn, sIn, aIn]) el.style.setProperty('--thumb', pure);
+
+  // Harmonies : calculées depuis la dernière couleur choisie hors harmonies, pour qu'un
+  // clic dans la rangée ne la fasse pas changer sous le pointeur.
+  if (!COLORS.same(color, picker.pick)) {
+    picker.base = color;
+    picker.pick = null;
+  }
+  for (const b of $('#cp-harm-kinds').children) b.classList.toggle('active', b.dataset.kind === picker.kind);
+  paintSwatches($('#cp-harm'), COLORS.harmony(picker.base, picker.kind), (c) => {
+    picker.pick = c;
+    setFromPopover(c);
+  });
+
+  $('#cp-recent-row').hidden = !recentColors.length;
+  paintSwatches($('#cp-recent'), recentColors, setFromPopover);
+  for (const b of $('#cp-palette').children) b.classList.toggle('active', COLORS.same(b.dataset.color, color));
+}
+
+// Le panneau reste dans l'écran, même si la barre est près d'un bord.
+function placeColorPop() {
+  colorPop.style.setProperty('--dx', '0px');
+  const r = colorPop.getBoundingClientRect();
+  const dx = Math.max(8 - r.left, Math.min(0, window.innerWidth - 8 - r.right));
+  colorPop.style.setProperty('--dx', `${dx}px`);
+}
+
+function openColorPop() {
+  closeFontPop();
+  picker.before = state.color;
+  picker.beforeOpacity = state.opacity;
+  picker.color = null;
+  colorPop.hidden = false;
+  renderColorPop();
+  placeColorPop();
+  updatePaletteButton();
+}
+
+function closeColorPop() {
+  if (colorPop.hidden) return;
+  commitStyle();
+  if (document.activeElement && colorPop.contains(document.activeElement)) document.activeElement.blur();
+  colorPop.hidden = true;
+  // La couleur choisie dans la palette rejoint les récentes.
+  if (!COLORS.same(state.color, picker.before)) noteColorUsed(state.color);
+  updatePaletteButton();
+}
+
+function toggleColorPop() {
+  if (colorPop.hidden) openColorPop();
+  else {
+    closeColorPop();
+    focusEditor();
+  }
+}
+
+function buildColorPop() {
+  paletteBtn.innerHTML = `${ICONS.palette}<span class="pdot"></span>`;
+  paletteBtn.addEventListener('click', toggleColorPop);
+  $('#cp-reset').addEventListener('click', resetPalette);
+  $('#cp-before').addEventListener('click', () => {
+    if (!picker.before) return;
+    picker.color = null;
+    previewStyle({ color: picker.before, opacity: picker.beforeOpacity ?? 1 });
+    commitStyle();
+  });
+
+  // Roue : clic ou glissé. Depuis le noir, la luminosité remonte pour montrer la teinte.
+  const fromWheel = (e) => {
+    const r = wheelWrap.getBoundingClientRect();
+    const dx = e.clientX - r.left - WHEEL / 2;
+    const dy = e.clientY - r.top - WHEEL / 2;
+    const h = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
+    const s = Math.min(1, Math.hypot(dx, dy) / (WHEEL / 2));
+    setHsv({ h, s, v: picker.hsv.v < 0.1 ? 1 : picker.hsv.v });
+  };
+  wheelWrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    wheelWrap.setPointerCapture(e.pointerId);
+    wheelWrap.classList.add('dragging');
+    fromWheel(e);
+  });
+  wheelWrap.addEventListener('pointermove', (e) => {
+    if (wheelWrap.hasPointerCapture(e.pointerId)) fromWheel(e);
+  });
+  const endWheel = () => {
+    wheelWrap.classList.remove('dragging');
+    commitStyle();
+  };
+  wheelWrap.addEventListener('pointerup', endWheel);
+  wheelWrap.addEventListener('pointercancel', endWheel);
+
+  vIn.addEventListener('input', () => setHsv({ v: vIn.value / 100 }));
+  sIn.addEventListener('input', () => setHsv({ s: sIn.value / 100 }));
+  aIn.addEventListener('input', () => previewStyle({ opacity: COLORS.clampOpacity(aIn.value / 100) }));
+  for (const el of [vIn, sIn, aIn]) el.addEventListener('change', commitStyle);
+
+  // Hex : la couleur suit la frappe dès que le code est lisible (3 ou 6 chiffres).
+  hexIn.addEventListener('input', () => {
+    const c = COLORS.normalize(hexIn.value);
+    if (!c) return;
+    picker.color = null;
+    previewStyle({ color: c });
+  });
+  const rgbChanged = () => {
+    const v = (k) => Math.max(0, Math.min(255, Math.round(Number(rgbIn[k].value) || 0)));
+    picker.color = null;
+    previewStyle({ color: COLORS.fromRgb({ r: v('r'), g: v('g'), b: v('b') }) });
+  };
+  for (const k of ['r', 'g', 'b']) rgbIn[k].addEventListener('input', rgbChanged);
+  for (const el of [hexIn, rgbIn.r, rgbIn.g, rgbIn.b]) {
+    el.addEventListener('change', () => {
+      commitStyle();
+      renderColorPop();
+    });
+    el.addEventListener('blur', () => renderColorPop());
+  }
+
+  // Les touches tapées dans le panneau ne changent ni d'outil ni de couleur.
+  colorPop.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeColorPop();
+      focusEditor();
+    } else if (e.key === 'Enter' && e.target.matches('input')) {
+      e.preventDefault();
+      e.target.blur();
+      commitStyle();
+    }
+  });
+
+  for (const k of COLORS.HARMONIES) {
+    const b = button('cp-segbtn', k.label, k.title, () => {
+      picker.kind = k.id;
+      renderColorPop();
+    });
+    b.dataset.kind = k.id;
+    $('#cp-harm-kinds').append(b);
+  }
+
+  // Pipette (API EyeDropper de Chromium) : prend n'importe quel pixel de l'écran.
+  const drop = $('#cp-eyedrop');
+  drop.innerHTML = ICONS.pipette;
+  if (!('EyeDropper' in window)) drop.hidden = true;
+  drop.addEventListener('click', async () => {
+    try {
+      const { sRGBHex } = await new window.EyeDropper().open();
+      const c = COLORS.normalize(sRGBHex) || cssToHex(sRGBHex);
+      if (c) setFromPopover(c);
+    } catch (err) {
+      // Échap pendant la pipette : rien à signaler.
+      if (err && err.name !== 'AbortError') toast('Pipette indisponible sur ce système', 1800);
+    }
+  });
+}
+
+// La pipette peut rendre « rgb(…) » selon le système.
+function cssToHex(css) {
+  const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(String(css));
+  return m ? COLORS.fromRgb({ r: +m[1], g: +m[2], b: +m[3] }) : null;
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (!colorPop.hidden && !e.target.closest('.colorpick') && !e.target.closest('#bar')) closeColorPop();
+});
+
+// ---------------------------------------------------------------------------
 // Puces d'info
 // ---------------------------------------------------------------------------
 let toastTimer = null;
@@ -1904,7 +2354,7 @@ function hint(html, ms) {
 
 function showHint() {
   hint(
-    `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>⇧</kbd> + glisser sélectionner · <kbd>[ ]</kbd> épaisseur`,
+    `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>⇧</kbd> + glisser sélectionner · <kbd>[ ]</kbd> épaisseur · <kbd>K</kbd> palette`,
     3200
   );
 }
@@ -1954,6 +2404,10 @@ window.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     if (!fontPop.hidden) return closeFontPop();
+    if (!colorPop.hidden) {
+      closeColorPop();
+      return focusEditor();
+    }
     if (gesture) return cancelGesture();
     if (selected.size) {
       setSelection([]);
@@ -2034,7 +2488,10 @@ window.addEventListener('keydown', (e) => {
 
   // Chiffres 1-8 : couleurs (on lit e.code pour que ça marche aussi en AZERTY).
   const digit = /^Digit([1-8])$/.exec(e.code) || /^Numpad([1-8])$/.exec(e.code);
-  if (digit) return pickColor(PALETTE[Number(digit[1]) - 1]);
+  if (digit) return pickColor(palette[Number(digit[1]) - 1]);
+
+  // K : palette de couleurs (roue chromatique, opacité, pipette, harmonies…).
+  if (key === 'k') return toggleColorPop();
 
   // ⌫ / Suppr : supprime la sélection. Tout effacer reste sur C.
   if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -2087,6 +2544,18 @@ function loadTextDefaults() {
 function applySettings(s) {
   settings = s || settings;
   stage.classList.toggle('top', settings.toolbarPosition === 'top');
+  const nextPalette = COLORS.sanitizePalette(settings.palette);
+  if (nextPalette.join() !== palette.join()) {
+    palette = nextPalette;
+    renderPalette();
+  }
+  recentColors = (Array.isArray(settings.recentColors) ? settings.recentColors : [])
+    .map(COLORS.normalize)
+    .filter(Boolean)
+    .slice(0, COLORS.RECENT_MAX);
+  if (!colorPop.hidden) renderColorPop();
+  // Un réglage de couleur en cours (glissé dans la palette) n'est pas écrasé.
+  if (styleDraft) return;
   // Pendant la frappe, le style affiché peut être celui du texte modifié : on n'y touche pas.
   if (edit) return;
   // Idem quand des textes sont sélectionnés : la barre Texte montre leur style.
@@ -2094,7 +2563,8 @@ function applySettings(s) {
   setState(
     {
       tool: state.tool === 'mouse' ? 'mouse' : settings.tool || state.tool,
-      color: settings.color || state.color,
+      color: COLORS.normalize(settings.color) || state.color,
+      opacity: COLORS.clampOpacity(settings.opacity ?? state.opacity),
       size: Number(settings.size) || state.size,
     },
     { persist: false }
@@ -2107,6 +2577,7 @@ api.onMode((m, s, insets, opts) => {
   if (m !== 'draw') {
     commitEditor();
     closeFontPop();
+    closeColorPop();
     drag = null;
     if (gesture) cancelGesture();
     setSelection([]);

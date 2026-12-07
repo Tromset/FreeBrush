@@ -47,6 +47,10 @@ const DEFAULTS = {
   toolbarPosition: 'bottom',
   tool: 'pen',
   color: '#da5893',
+  opacity: 1,
+  // Couleurs des touches 1 à 8 (modifiables depuis la palette du mode dessin).
+  palette: ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'],
+  recentColors: [],
   size: 6,
   showHints: true,
   // Outil Texte

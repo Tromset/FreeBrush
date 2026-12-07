@@ -53,6 +53,68 @@
           <div class="group" id="tools"></div>
           <span class="sep"></span>
           <div class="group" id="colors"></div>
+          <div class="colorpick">
+            <button class="tbtn pbtn" id="palette-btn" title="Palette de couleurs (K)"></button>
+            <div class="cpop" id="color-pop" hidden>
+              <div class="cp-main">
+                <div class="cp-wheel" id="cp-wheel-wrap" title="Roue chromatique : la teinte autour, la saturation vers le bord">
+                  <canvas id="cp-wheel"></canvas>
+                  <span class="cp-shade" id="cp-shade"></span>
+                  <span class="cp-knob" id="cp-knob"></span>
+                </div>
+                <div class="cp-side">
+                  <div class="cp-head">
+                    <div class="cp-preview">
+                      <button id="cp-before" title="Revenir à la couleur d’avant"></button>
+                      <span id="cp-now"></span>
+                    </div>
+                    <label class="cp-field cp-hex" title="Code hexadécimal">
+                      <span>#</span><input id="cp-hex" type="text" maxlength="7" spellcheck="false" autocomplete="off" />
+                    </label>
+                    <button class="tbtn" id="cp-eyedrop" title="Pipette : prendre une couleur à l’écran"></button>
+                  </div>
+                  <div class="cp-rgb">
+                    <label class="cp-field" title="Rouge (0 à 255)"><span>R</span><input id="cp-r" type="number" min="0" max="255" /></label>
+                    <label class="cp-field" title="Vert (0 à 255)"><span>V</span><input id="cp-g" type="number" min="0" max="255" /></label>
+                    <label class="cp-field" title="Bleu (0 à 255)"><span>B</span><input id="cp-b" type="number" min="0" max="255" /></label>
+                  </div>
+                  <label class="cp-slider">
+                    <span class="cp-slabel"><span>Luminosité</span><span id="cp-v-val"></span></span>
+                    <input id="cp-v" type="range" min="0" max="100" step="1" />
+                  </label>
+                  <label class="cp-slider">
+                    <span class="cp-slabel"><span>Saturation</span><span id="cp-s-val"></span></span>
+                    <input id="cp-s" type="range" min="0" max="100" step="1" />
+                  </label>
+                  <label class="cp-slider">
+                    <span class="cp-slabel"><span>Opacité</span><span id="cp-a-val"></span></span>
+                    <input id="cp-a" class="cp-alpha" type="range" min="5" max="100" step="1" />
+                  </label>
+                </div>
+              </div>
+              <div class="cp-rows">
+                <div class="cp-row">
+                  <div class="cp-label">Harmonies</div>
+                  <div class="cp-content">
+                    <div class="cp-seg" id="cp-harm-kinds"></div>
+                    <div class="cp-swatches" id="cp-harm"></div>
+                  </div>
+                </div>
+                <div class="cp-row" id="cp-recent-row">
+                  <div class="cp-label">Récentes</div>
+                  <div class="cp-swatches" id="cp-recent"></div>
+                </div>
+                <div class="cp-row">
+                  <div class="cp-label">Palette <kbd>1</kbd>–<kbd>8</kbd></div>
+                  <div class="cp-content cp-inline">
+                    <div class="cp-swatches" id="cp-palette"></div>
+                    <button class="cp-link" id="cp-reset" title="Remettre les 8 couleurs d’origine">Rétablir</button>
+                  </div>
+                </div>
+                <div class="cp-note">Clic droit sur une case de la palette : elle prend la couleur actuelle.</div>
+              </div>
+            </div>
+          </div>
           <span class="sep"></span>
           <div class="group" id="sizes"></div>
           <span class="sep"></span>
@@ -63,6 +125,7 @@
     </div>
 
     <script src="../shared/icons.js"></script>
+    <script src="../shared/colors.js"></script>
     <script src="../shared/fonts.js"></script>
     <script src="overlay.js"></script>
   </body>
