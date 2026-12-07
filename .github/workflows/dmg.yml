@@ -2,6 +2,9 @@
 # s'ouvre bien à partir de macOS 12 (Monterey). Le .dmg est disponible dans les
 # artefacts du run. Sur main, il est publié automatiquement dans la Release de la
 # version de package.json (créée si besoin) ; sur un tag `v*`, dans celle du tag.
+# Lancement à la main (onglet Actions → Run workflow) : on choisit le Mac de GitHub
+# (Intel quand les Mac Apple Silicon sont saturés), la révision à compiler et,
+# si besoin, la Release où publier le .dmg.
 name: DMG macOS
 
 on:
@@ -10,15 +13,31 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac de GitHub (Intel si les Mac Apple Silicon sont saturés)
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
+      ref:
+        description: Révision à compiler, ex. main (vide = celle choisie au lancement)
+        type: string
+        default: ''
+      release:
+        description: Release où publier le .dmg, ex. v1.3.0 (vide = aucune ; créée si elle n'existe pas)
+        type: string
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
   dmg:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       # Node 22 : la dernière version LTS qui s'installe encore sur Monterey.
       - uses: actions/setup-node@v4
@@ -51,11 +70,18 @@ jobs:
       # (v1.0.1, etc.) et n'est créée que si elle n'existe pas encore. Il suffit
       # donc d'augmenter "version" dans package.json pour publier une nouvelle Release.
       - name: Publie le .dmg dans la Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        if: >-
+          startsWith(github.ref, 'refs/tags/v')
+          || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+          || (github.event_name == 'workflow_dispatch' && inputs.release != '')
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ -n "$RELEASE" ]]; then
+            # Lancement à la main : la Release demandée reçoit le .dmg, même si elle existe déjà.
+            TAG="$RELEASE"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             TAG="$GITHUB_REF_NAME"
           else
             TAG="v$(node -p "require('./package.json').version")"
@@ -65,6 +91,6 @@ jobs:
             fi
           fi
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --target "$GITHUB_SHA" --title "FreeBrush ${TAG#v}" --generate-notes
+            || gh release create "$TAG" --target "$(git rev-parse HEAD)" --title "FreeBrush ${TAG#v}" --generate-notes
           gh release upload "$TAG" dist/*.dmg --clobber
           echo "::notice::.dmg publié dans la Release $TAG"
