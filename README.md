@@ -92,13 +92,32 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `O`             | ellipse                                 |
 | `T`             | texte (voir plus bas)                   |
 | `E`             | gomme (efface trait par trait)          |
-| `1` à `8`       | couleurs                                |
+| `1` à `8`       | couleurs de la palette                  |
+| `K`             | palette de couleurs (voir plus bas)     |
 | `[` / `]`       | épaisseur                               |
 | `⇧` + glisser   | sélectionner au rectangle, depuis n'importe quel outil |
 | `⇧` pendant un tracé | contraindre (angle de 15°, carré, cercle) |
 | `⌘Z` / `⌘⇧Z`    | annuler / rétablir                      |
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
+
+## Palette de couleurs
+
+Le bouton palette, au bout des 8 couleurs de la barre (ou `K`), ouvre tous les réglages de couleur. Sa pastille montre la couleur actuelle ; il porte l'anneau rose quand cette couleur n'est pas l'une des 8.
+
+| Réglage            | Détail                                                                 |
+| ------------------ | ---------------------------------------------------------------------- |
+| Roue chromatique   | la teinte autour, la saturation vers le bord ; clic ou glisser          |
+| Luminosité, saturation | curseurs, la piste montre la plage parcourue                       |
+| Opacité            | 5 à 100 %, pour tous les outils (une flèche ou un texte reste d'un seul tenant) |
+| Hex et RVB         | saisie directe (`#DA5893`, `DA5`, ou trois valeurs de 0 à 255)          |
+| Pipette            | prend la couleur de n'importe quel pixel de l'écran                    |
+| Avant / après      | la moitié gauche de l'aperçu revient à la couleur d'ouverture          |
+| Harmonies          | opposée, voisines, triade, carré, nuances : calculées depuis la couleur choisie |
+| Récentes           | les 10 dernières couleurs utilisées hors palette                       |
+| Palette `1`–`8`    | clic droit sur une case (dans la palette ou dans la barre) : elle prend la couleur actuelle ; « Rétablir » remet les couleurs d'origine |
+
+Avec une sélection, chaque changement de couleur ou d'opacité s'applique à tous les éléments choisis, en direct, et s'annule d'un seul `⌘Z`. La couleur, l'opacité, la palette et les couleurs récentes sont mémorisées ; elles se règlent aussi dans **Réglages → Dessin** (où « + » ouvre le sélecteur de couleurs du système).
 
 ## Mode souris
 
@@ -132,7 +151,7 @@ Toutes les formes se reprennent après coup : traits, surlignages, flèches, rec
 | extrémités d'une flèche seule | déplace la pointe ou la base (`⇧` : angle de 15°)               |
 | `⌫` / `Suppr`, ou la corbeille | supprime la sélection                                          |
 | `⌘D`                          | duplique la sélection                                           |
-| couleur `1`–`8`, épaisseur, `[` `]` | s'appliquent à tous les éléments sélectionnés             |
+| couleur `1`–`8`, palette, opacité, épaisseur, `[` `]` | s'appliquent à tous les éléments sélectionnés |
 | barre Texte                   | police, taille, gras, alignement, fond : appliqués à tous les textes sélectionnés |
 
 Une petite pilule sous la sélection (ou au-dessus, si la place manque) rappelle le nombre d'éléments et offre **Pivoter**, **Dupliquer** et **Supprimer**. Redimensionner garde l'épaisseur des traits ; un texte grandit ou rapetisse avec sa police. Chaque modification s'annule d'un `⌘Z`.
@@ -161,7 +180,7 @@ La barre Texte, au-dessus de la barre d'outils, règle :
 | Style      | gras `⌘B`, italique `⌘I`, souligné `⌘U`                                   |
 | Alignement | gauche, centre, droite                                                    |
 | Fond       | aucun, contour (lisible sur tout fond), léger, plein                      |
-| Couleur    | celle de la palette (`1` à `8` hors outil Texte)                          |
+| Couleur    | celle de la palette (`1` à `8` hors outil Texte, ou le bouton palette)    |
 
 Le style choisi est mémorisé et sert de défaut ; il se règle aussi dans **Réglages → Dessin → Texte**, avec un aperçu.
 
@@ -176,6 +195,7 @@ src/main.js           process principal : raccourci global, overlay, barre de me
 src/overlay/          calque transparent plein écran + barre d'outils
 src/settings/         fenêtre de réglages
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
+src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
 src/shared/theme.css  jetons de couleur de Handy
 ```
 

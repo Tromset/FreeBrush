@@ -1,11 +1,11 @@
 const api = window.freebrush;
 const ICONS = window.FB_ICONS;
 const FONTS = window.FB_FONTS;
+const COLORS = window.FB_COLORS;
 const isMac = api.platform === 'darwin';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 
-const PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
 const MOD = isMac ? '⌘' : 'Ctrl';
 
 let settings = {};
@@ -163,16 +163,45 @@ for (const input of $$('input[type=checkbox][data-setting]')) {
   input.addEventListener('change', () => set({ [input.dataset.setting]: input.checked }));
 }
 
+// Les 8 couleurs de la palette, la couleur actuelle si elle n'en fait pas partie, et
+// « Autre » : le sélecteur de couleurs du système.
 const swatches = $('#swatches');
-for (const c of PALETTE) {
+function swatch(c, title) {
   const b = document.createElement('button');
   b.innerHTML = '<i></i>';
   b.style.setProperty('--c', c);
   b.dataset.color = c;
-  b.title = c;
+  b.title = title;
   b.addEventListener('click', () => set({ color: c }));
-  swatches.append(b);
+  return b;
 }
+const otherColor = document.createElement('label');
+otherColor.className = 'other-color';
+otherColor.title = 'Autre couleur…';
+otherColor.innerHTML = `${ICONS.plus}<input type="color" />`;
+const otherInput = otherColor.querySelector('input');
+otherInput.addEventListener('change', () => set({ color: otherInput.value }));
+
+function renderSwatches() {
+  const palette = COLORS.sanitizePalette(settings.palette);
+  const list = palette.map((c, i) => swatch(c, `Couleur ${i + 1} · #${c.slice(1).toUpperCase()}`));
+  const color = COLORS.normalize(settings.color);
+  if (color && !palette.some((c) => COLORS.same(c, color))) {
+    list.push(swatch(color, `Couleur personnalisée · #${color.slice(1).toUpperCase()}`));
+  }
+  swatches.replaceChildren(...list, otherColor);
+  for (const b of swatches.querySelectorAll('button')) b.classList.toggle('active', COLORS.same(b.dataset.color, color));
+  if (color) otherInput.value = color;
+  $('#palette-reset').disabled = palette.every((c, i) => COLORS.same(c, COLORS.DEFAULT_PALETTE[i]));
+}
+$('#palette-reset').addEventListener('click', () => set({ palette: COLORS.DEFAULT_PALETTE.slice() }));
+
+const opacity = $('#opacity');
+opacity.addEventListener('input', () => {
+  $('#opacity-value').textContent = opacity.value;
+  paintRange(opacity);
+});
+opacity.addEventListener('change', () => set({ opacity: COLORS.clampOpacity(opacity.value / 100) }));
 
 const size = $('#size');
 size.addEventListener('input', () => {
@@ -219,13 +248,7 @@ for (const b of $$('[data-toggle]')) {
   b.addEventListener('click', () => set({ [b.dataset.toggle]: !settings[b.dataset.toggle] }));
 }
 
-function contrastOf(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex));
-  if (!m) return '#ffffff';
-  const n = parseInt(m[1], 16);
-  const lum = (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
-  return lum > 0.6 ? '#0f0f0f' : '#ffffff';
-}
+const contrastOf = COLORS.contrastOf;
 
 function renderTextPreview(sizePx = settings.textSize) {
   const p = textPreview.style;
@@ -236,6 +259,7 @@ function renderTextPreview(sizePx = settings.textSize) {
   p.fontStyle = settings.textItalic ? 'italic' : 'normal';
   p.textDecoration = settings.textUnderline ? 'underline' : 'none';
   p.textAlign = settings.textAlign;
+  p.opacity = COLORS.clampOpacity(settings.opacity ?? 1);
   p.setProperty('--c', settings.color);
   p.setProperty('--ink', contrastOf(settings.color));
   p.setProperty('--halo', contrastOf(settings.color));
@@ -256,7 +280,8 @@ const KEYS = [
   ['ellipse', 'Ellipse', ['O']],
   ['text', 'Texte : clique ou tape pour écrire', ['T']],
   ['eraser', 'Gomme (efface trait par trait)', ['E']],
-  ['palette', 'Couleurs', ['1', '…', '8']],
+  ['palette', 'Couleurs de la palette', ['1', '…', '8']],
+  ['palette', 'Palette : roue chromatique, opacité, pipette, harmonies', ['K']],
   ['pen', 'Épaisseur', ['[', ']']],
   ['arrow', 'Contraindre pendant le tracé (angle 15°, carré, cercle)', ['⇧']],
   ['undo', 'Annuler', [MOD, 'Z']],
@@ -311,9 +336,11 @@ function render() {
     }
   }
   for (const input of $$('input[type=checkbox][data-setting]')) input.checked = !!settings[input.dataset.setting];
-  for (const b of swatches.children) {
-    b.classList.toggle('active', b.dataset.color.toLowerCase() === String(settings.color).toLowerCase());
-  }
+  renderSwatches();
+  const op = Math.round(COLORS.clampOpacity(settings.opacity ?? 1) * 100);
+  opacity.value = op;
+  $('#opacity-value').textContent = op;
+  paintRange(opacity);
   size.value = settings.size;
   $('#size-value').textContent = settings.size;
   paintRange(size);
