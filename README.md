@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.2.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.3.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
