@@ -1469,6 +1469,7 @@ for (const el of [bar, textbar, selbar]) {
     if (state.tool === 'mouse') api.setPointerThrough(false);
   });
   el.addEventListener('mouseleave', () => {
+    if (barMove) return; // la barre suit le pointeur : elle garde les clics jusqu'au relâché
     overBar = false;
     if (state.tool === 'mouse') api.setPointerThrough(true);
   });
@@ -1530,6 +1531,7 @@ function buildBar() {
   actions.children[1].id = 'redo';
   actions.children[2].id = 'clear';
 
+  grip.innerHTML = ICONS.grip;
   buildColorPop();
   renderPalette();
 
@@ -1554,7 +1556,7 @@ function buildBar() {
   });
 }
 
-// Cases de couleur : celles de la barre (touches 1 à 8) et celles de la palette.
+// Cases de couleur du panneau Palette (touches 1 à 8, harmonies, récentes).
 // Clic droit sur une case de la palette : on y range la couleur actuelle.
 function swatchButton(c, title, onPick, onStore) {
   const b = button('swatch', '<i></i>', title, () => onPick(c));
@@ -1572,7 +1574,6 @@ function swatchButton(c, title, onPick, onStore) {
 function renderPalette() {
   const slot = (c, i) =>
     swatchButton(c, `Couleur ${i + 1} · clic droit : y ranger la couleur actuelle`, pickColor, () => storeInPalette(i));
-  $('#colors').replaceChildren(...palette.map(slot));
   $('#cp-palette').replaceChildren(...palette.map(slot));
   $('#cp-reset').hidden = palette.every((c, i) => COLORS.same(c, COLORS.DEFAULT_PALETTE[i]));
   updateBar();
@@ -2039,6 +2040,123 @@ function updateTextBar() {
 document.addEventListener('pointerdown', (e) => {
   if (!fontPop.hidden && !e.target.closest('.fontpick')) closeFontPop();
 });
+
+// ---------------------------------------------------------------------------
+// Position de la barre : en haut ou en bas (réglages), ou là où on l'a glissée par sa
+// poignée (ou par un espace vide de la barre). toolbarSpot garde le centre de la barre
+// en fraction de l'écran, pour qu'elle retombe au même endroit sur un autre écran.
+// Dans la moitié haute, la barre Texte et les puces passent dessous, et les panneaux
+// s'ouvrent vers le bas.
+// ---------------------------------------------------------------------------
+const column = $('.ov-column');
+const grip = $('#grip');
+let barSpot = null; // { x, y } entre 0 et 1, ou null : position choisie dans les réglages
+let barMove = null; // glissé en cours
+
+function validSpot(v) {
+  if (!v || typeof v !== 'object') return null;
+  const x = Number(v.x);
+  const y = Number(v.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+}
+
+function placeToolbar() {
+  stage.classList.toggle('free', !!barSpot);
+  if (!barSpot) {
+    stage.classList.toggle('top', settings.toolbarPosition === 'top');
+    column.style.left = column.style.top = column.style.bottom = '';
+    return;
+  }
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const insetTop = parseFloat(stage.style.getPropertyValue('--inset-top')) || 0;
+  const insetBottom = parseFloat(stage.style.getPropertyValue('--inset-bottom')) || 0;
+  const bh = bar.offsetHeight || 46;
+  // La barre, et la barre Texte quand elle est là, restent entières à l'écran.
+  const half = Math.max(bar.offsetWidth, textbar.offsetWidth) / 2;
+  const fit = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+  const cx = fit(barSpot.x * w, half + 8, w - half - 8);
+  const cy = fit(barSpot.y * h, insetTop + 8 + bh / 2, h - insetBottom - 8 - bh / 2);
+  const top = cy < h / 2;
+  stage.classList.toggle('top', top);
+  column.style.left = `${Math.round(cx)}px`;
+  column.style.top = top ? `${Math.round(cy - bh / 2)}px` : '';
+  column.style.bottom = top ? '' : `${Math.round(h - cy - bh / 2)}px`;
+}
+
+function barCenter() {
+  const r = bar.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+// Une prise sur la poignée, le bord de la barre ou un séparateur ; jamais sur un bouton.
+function isBarHandle(t) {
+  return t === bar || !!t.closest('.grip') || t.classList.contains('sep') || t.classList.contains('group');
+}
+
+bar.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || mode !== 'draw' || !isBarHandle(e.target)) return;
+  e.preventDefault();
+  closeFontPop();
+  closeColorPop();
+  const c = barCenter();
+  barMove = { id: e.pointerId, dx: e.clientX - c.x, dy: e.clientY - c.y, moved: false };
+  bar.setPointerCapture(e.pointerId);
+  document.body.classList.add('moving-bar');
+});
+
+bar.addEventListener('pointermove', (e) => {
+  if (!barMove || e.pointerId !== barMove.id) return;
+  barMove.moved = true;
+  barSpot = {
+    x: (e.clientX - barMove.dx) / window.innerWidth,
+    y: (e.clientY - barMove.dy) / window.innerHeight,
+  };
+  placeToolbar();
+  placeSelbar();
+});
+
+function endBarMove(e) {
+  if (!barMove || e.pointerId !== barMove.id) return;
+  const { moved } = barMove;
+  barMove = null;
+  document.body.classList.remove('moving-bar');
+  if (moved) {
+    // On garde la place réelle (déjà ramenée dans l'écran), arrondie.
+    const c = barCenter();
+    const r4 = (n) => Math.round(n * 10000) / 10000;
+    barSpot = { x: r4(c.x / window.innerWidth), y: r4(c.y / window.innerHeight) };
+    api.setSettings({ toolbarSpot: barSpot });
+  }
+  // Mode souris : relâchée hors de la barre, les clics retraversent l'overlay.
+  if (!bar.matches(':hover')) {
+    overBar = false;
+    if (state.tool === 'mouse') api.setPointerThrough(true);
+  }
+}
+bar.addEventListener('pointerup', endBarMove);
+bar.addEventListener('pointercancel', endBarMove);
+bar.addEventListener('lostpointercapture', endBarMove);
+
+// Double-clic sur la poignée (ou un espace vide) : retour à la position des réglages.
+// Le pointeur étant capturé par la barre, c'est elle qui reçoit le double-clic.
+bar.addEventListener('dblclick', (e) => {
+  if (!barSpot || !isBarHandle(e.target)) return;
+  barSpot = null;
+  api.setSettings({ toolbarSpot: null });
+  placeToolbar();
+  placeSelbar();
+  toast('Barre remise à sa place', 1200);
+});
+
+// La barre Texte apparaît, une barre change de largeur : on reste dans l'écran.
+const keepBarOnScreen = new ResizeObserver(() => {
+  if (barSpot && !barMove) placeToolbar();
+});
+keepBarOnScreen.observe(bar);
+keepBarOnScreen.observe(textbar);
+window.addEventListener('resize', placeToolbar);
 
 // ---------------------------------------------------------------------------
 // Palette de couleurs (bouton palette, touche K) : roue chromatique, luminosité,
@@ -2543,7 +2661,8 @@ function loadTextDefaults() {
 
 function applySettings(s) {
   settings = s || settings;
-  stage.classList.toggle('top', settings.toolbarPosition === 'top');
+  if (!barMove) barSpot = validSpot(settings.toolbarSpot);
+  placeToolbar();
   const nextPalette = COLORS.sanitizePalette(settings.palette);
   if (nextPalette.join() !== palette.join()) {
     palette = nextPalette;
@@ -2592,6 +2711,7 @@ api.onMode((m, s, insets, opts) => {
     stage.style.setProperty('--inset-bottom', `${insets.bottom}px`);
   }
   document.body.classList.toggle('drawing', m === 'draw');
+  placeToolbar();
   if (m === 'draw') {
     // relance l'animation "pop"
     bar.style.animation = 'none';

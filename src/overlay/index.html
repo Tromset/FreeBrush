@@ -50,12 +50,19 @@
           <div class="group" id="tbg"></div>
         </div>
         <div class="scard" id="bar">
+          <div class="grip" id="grip" title="Glisser pour déplacer la barre · double-clic : la remettre à sa place"></div>
           <div class="group" id="tools"></div>
           <span class="sep"></span>
-          <div class="group" id="colors"></div>
           <div class="colorpick">
             <button class="tbtn pbtn" id="palette-btn" title="Palette de couleurs (K)"></button>
             <div class="cpop" id="color-pop" hidden>
+              <div class="cp-row cp-top">
+                <div class="cp-label">Palette <kbd>1</kbd>–<kbd>8</kbd></div>
+                <div class="cp-content cp-inline">
+                  <div class="cp-swatches" id="cp-palette"></div>
+                  <button class="cp-link" id="cp-reset" title="Remettre les 8 couleurs d’origine">Rétablir</button>
+                </div>
+              </div>
               <div class="cp-main">
                 <div class="cp-wheel" id="cp-wheel-wrap" title="Roue chromatique : la teinte autour, la saturation vers le bord">
                   <canvas id="cp-wheel"></canvas>
@@ -103,13 +110,6 @@
                 <div class="cp-row" id="cp-recent-row">
                   <div class="cp-label">Récentes</div>
                   <div class="cp-swatches" id="cp-recent"></div>
-                </div>
-                <div class="cp-row">
-                  <div class="cp-label">Palette <kbd>1</kbd>–<kbd>8</kbd></div>
-                  <div class="cp-content cp-inline">
-                    <div class="cp-swatches" id="cp-palette"></div>
-                    <button class="cp-link" id="cp-reset" title="Remettre les 8 couleurs d’origine">Rétablir</button>
-                  </div>
                 </div>
                 <div class="cp-note">Clic droit sur une case de la palette : elle prend la couleur actuelle.</div>
               </div>
