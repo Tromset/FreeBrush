@@ -99,6 +99,20 @@ body.drawing #cursor.visible {
 .ov-stage.top .ov-column {
   flex-direction: column-reverse;
 }
+/* Barre déplacée à la main : la colonne est centrée sur la barre et s'accroche par
+   le bas (bas de l'écran) ou par le haut (haut de l'écran), posée en JS. */
+.ov-stage.free {
+  display: block;
+  padding: 0;
+}
+.ov-stage.free .ov-column {
+  position: absolute;
+  transform: translateX(-50%);
+}
+body.moving-bar,
+body.moving-bar * {
+  cursor: grabbing !important;
+}
 
 .scard {
   pointer-events: auto;
@@ -126,6 +140,32 @@ body.drawing .scard {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Poignée de déplacement de la barre : six points, comme une prise. */
+.grip {
+  width: 16px;
+  height: 32px;
+  margin: 0 -2px 0 -4px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--s-muted);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.6;
+  transition: opacity 120ms ease;
+}
+.grip svg.icon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  stroke: none;
+}
+.grip:hover,
+body.moving-bar .grip {
+  opacity: 1;
 }
 
 .group {
@@ -564,7 +604,6 @@ body.drawing.mouse-tool #frame {
 .colorpick {
   position: relative;
   display: flex;
-  margin-left: 2px;
 }
 
 /* Bouton palette : l'icône et, en bas à droite, une pastille de la couleur actuelle. */
@@ -809,6 +848,15 @@ body.drawing.mouse-tool #frame {
 }
 
 /* Rangées du bas : harmonies, récentes, palette 1 à 8 */
+/* Palette 1 à 8 en tête du panneau : c'est elle qu'on vient chercher le plus souvent. */
+.cp-top {
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--s-border);
+}
+.cp-top .cp-label {
+  padding-top: 0;
+}
 .cp-rows {
   display: flex;
   flex-direction: column;

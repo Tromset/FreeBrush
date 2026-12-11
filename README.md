@@ -101,9 +101,15 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
 
+## Barre d'outils
+
+La barre se déplace : attrape-la par sa **poignée** (les six points à gauche) ou par un espace vide, et pose-la où tu veux. Sa place est mémorisée et suit la taille de l'écran. Dans la moitié haute de l'écran, la barre Texte et les panneaux s'ouvrent en dessous ; la barre reste toujours entière à l'écran.
+
+Double-clic sur la poignée : elle revient à la position choisie dans **Réglages → Général** (« En bas » ou « En haut », qui la remettent aussi en place).
+
 ## Palette de couleurs
 
-Le bouton palette, au bout des 8 couleurs de la barre (ou `K`), ouvre tous les réglages de couleur. Sa pastille montre la couleur actuelle ; il porte l'anneau rose quand cette couleur n'est pas l'une des 8.
+Toutes les couleurs sont rangées dans le bouton palette de la barre (ou `K`) : la barre ne garde que ce bouton, dont la pastille montre la couleur actuelle ; il porte l'anneau rose quand cette couleur n'est pas l'une des 8.
 
 | Réglage            | Détail                                                                 |
 | ------------------ | ---------------------------------------------------------------------- |
@@ -115,7 +121,7 @@ Le bouton palette, au bout des 8 couleurs de la barre (ou `K`), ouvre tous les r
 | Avant / après      | la moitié gauche de l'aperçu revient à la couleur d'ouverture          |
 | Harmonies          | opposée, voisines, triade, carré, nuances : calculées depuis la couleur choisie |
 | Récentes           | les 10 dernières couleurs utilisées hors palette                       |
-| Palette `1`–`8`    | clic droit sur une case (dans la palette ou dans la barre) : elle prend la couleur actuelle ; « Rétablir » remet les couleurs d'origine |
+| Palette `1`–`8`    | en tête du panneau ; clic droit sur une case : elle prend la couleur actuelle ; « Rétablir » remet les couleurs d'origine |
 
 Avec une sélection, chaque changement de couleur ou d'opacité s'applique à tous les éléments choisis, en direct, et s'annule d'un seul `⌘Z`. La couleur, l'opacité, la palette et les couleurs récentes sont mémorisées ; elles se règlent aussi dans **Réglages → Dessin** (où « + » ouvre le sélecteur de couleurs du système).
 

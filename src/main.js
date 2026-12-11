@@ -45,6 +45,8 @@ const DEFAULTS = {
   keepDrawings: false,
   theme: 'system',
   toolbarPosition: 'bottom',
+  // Barre glissée à la main : centre en fraction de l'écran ({ x, y }), sinon null.
+  toolbarSpot: null,
   tool: 'pen',
   color: '#da5893',
   opacity: 1,

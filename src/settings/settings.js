@@ -155,7 +155,12 @@ async function set(patch) {
 
 for (const seg of $$('.segmented[data-setting]')) {
   for (const b of seg.querySelectorAll('button')) {
-    b.addEventListener('click', () => set({ [seg.dataset.setting]: b.dataset.value }));
+    b.addEventListener('click', () => {
+      const patch = { [seg.dataset.setting]: b.dataset.value };
+      // Choisir « En bas » ou « En haut » ramène aussi une barre déplacée à la main.
+      if (seg.dataset.setting === 'toolbarPosition') patch.toolbarSpot = null;
+      set(patch);
+    });
   }
 }
 
@@ -332,7 +337,8 @@ function render() {
   renderShortcut();
   for (const seg of $$('.segmented[data-setting]')) {
     for (const b of seg.querySelectorAll('button')) {
-      b.classList.toggle('active', settings[seg.dataset.setting] === b.dataset.value);
+      const free = seg.dataset.setting === 'toolbarPosition' && settings.toolbarSpot;
+      b.classList.toggle('active', !free && settings[seg.dataset.setting] === b.dataset.value);
     }
   }
   for (const input of $$('input[type=checkbox][data-setting]')) input.checked = !!settings[input.dataset.setting];
