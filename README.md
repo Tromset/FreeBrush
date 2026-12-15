@@ -1,6 +1,6 @@
 # FreeBrush
 
-Dessine, surligne et annote directement sur ton écran. L'interface reprend la structure de [Handy](https://handy.computer), passée au bleu : bleu ciel `#8db9ff` / marine `#1c2a48`, accent `#2563eb`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
+Dessine et annote directement sur ton écran. L'interface reprend la structure de [Handy](https://handy.computer), passée au bleu : bleu ciel `#8db9ff` / marine `#1c2a48`, accent `#2563eb`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
 
 ## Compatibilité
 
@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.5.2-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.5.3-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -86,7 +86,6 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `M`             | souris : cliquer et écrire dans les autres apps (voir plus bas) |
 | `V`             | sélection, icône en forme de mire (voir plus bas) |
 | `P`             | stylo                                   |
-| `H`             | surligneur                              |
 | `F`             | signet **Formes** (voir plus bas)       |
 | `L` / `A`       | ligne / flèche                          |
 | `R` / `O`       | rectangle / ellipse                     |
@@ -165,7 +164,7 @@ L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans
 
 ## Sélectionner, déplacer, redimensionner, pivoter, supprimer
 
-Toutes les formes se reprennent après coup : traits, surlignages, flèches, rectangles, ellipses et textes.
+Toutes les formes se reprennent après coup : traits, flèches, rectangles, ellipses et textes.
 
 **Sélectionner**
 
@@ -191,7 +190,7 @@ Toutes les formes se reprennent après coup : traits, surlignages, flèches, rec
 
 Une petite pilule sous la sélection (ou au-dessus, si la place manque) rappelle le nombre d'éléments et offre **Pivoter**, **Dupliquer** et **Supprimer**. Redimensionner garde l'épaisseur des traits ; un texte grandit ou rapetisse avec sa police. Chaque modification s'annule d'un `⌘Z`.
 
-Le cadre tourne avec la sélection : les poignées redimensionnent alors dans le sens de la forme, et une forme tournée seule retrouve son cadre incliné quand on la resélectionne. Rectangles, ellipses et textes gardent leur angle (un texte tourné se modifie tourné) ; traits, surlignages et flèches tournent point par point.
+Le cadre tourne avec la sélection : les poignées redimensionnent alors dans le sens de la forme, et une forme tournée seule retrouve son cadre incliné quand on la resélectionne. Rectangles, ellipses et textes gardent leur angle (un texte tourné se modifie tourné) ; traits et flèches tournent point par point.
 
 `⌫` ne fait plus rien sans sélection : `C` efface tout.
 

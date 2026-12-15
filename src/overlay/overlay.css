@@ -70,10 +70,6 @@ body.drawing #cursor.visible {
   border-color: var(--color-ink-2);
   background: rgba(255, 255, 255, 0.25);
 }
-#cursor.highlighter {
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--cursor-color) 35%, transparent);
-}
 
 /* ---------------- Scène & pilule ---------------- */
 .ov-stage {
