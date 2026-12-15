@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.5.1-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.5.2-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -151,6 +151,8 @@ Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) es
 - en quittant le mode dessin, les dessins accrochés restent à l'écran et les clics passent au travers ; les autres sont effacés, sauf avec « Garder les dessins en sortant ».
 
 Le défilement est mesuré en filmant la fenêtre suivie (image par image, sur place, rien ne sort de la machine). macOS demande donc l'autorisation **Enregistrement de l'écran** pour FreeBrush (Réglages Système → Confidentialité et sécurité) : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page (zoom, redimensionnement) n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+
+En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, accroche, capture, défilement détecté, erreurs).
 
 ## Mode souris
 
