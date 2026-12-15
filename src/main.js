@@ -174,6 +174,11 @@ function ensureOverlay() {
   });
   overlayReady = new Promise((resolve) => overlay.webContents.once('did-finish-load', resolve));
   overlay.loadFile(path.join(__dirname, 'overlay', 'index.html'));
+  // Les messages [FreeBrush] et les erreurs de l'overlay s'affichent dans le terminal.
+  overlay.webContents.on('console-message', (e) => {
+    const msg = e.message || '';
+    if (msg.startsWith('[FreeBrush]') || e.level === 'error') console.log(`[overlay] ${msg}`);
+  });
   // Repli du suivi du défilement : getDisplayMedia reçoit la fenêtre choisie par l'overlay.
   overlay.webContents.session.setDisplayMediaRequestHandler((_req, cb) => {
     if (stickySource) cb({ video: stickySource });
@@ -330,8 +335,11 @@ function startWindowWatch() {
   if (watcher) return;
   let buf = '';
   const proc = spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', WINDOW_SCRIPT(process.pid)], {
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
+  let reported = false;
+  proc.stderr.setEncoding('utf8');
+  proc.stderr.on('data', (t) => console.warn('[FreeBrush] Suivi des fenêtres :', t.trim()));
   watcher = proc;
   proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', (chunk) => {
@@ -342,6 +350,10 @@ function startWindowWatch() {
       buf = buf.slice(i + 1);
       try {
         lastWindows = JSON.parse(line);
+        if (!reported) {
+          reported = true;
+          console.log(`[FreeBrush] Sticky : ${lastWindows.length} fenêtre(s) suivie(s).`);
+        }
         sendWindows();
       } catch {
         /* ligne incomplète */
@@ -588,6 +600,7 @@ ipcMain.handle('sticky:source', async (_e, wid) => {
       fetchWindowIcons: false,
     });
     stickySource = sources.find((src) => src.id.startsWith(`window:${wid}:`)) || null;
+    if (!stickySource) console.warn(`[FreeBrush] Capture : fenêtre ${wid} absente des ${sources.length} sources.`);
   } catch (err) {
     console.warn('[FreeBrush] Capture de fenêtre indisponible :', err.message);
     stickySource = null;

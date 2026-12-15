@@ -2828,8 +2828,18 @@ const scrollDue = new Map(); // fenêtre → { dy, title } défilement pas encor
 let stickyTimer = null;
 let permissionHinted = false;
 
-// « (3) Titre - YouTube » → « Titre - YouTube » (les notifications ne changent pas la page).
-const normTitle = (t) => String(t || '').replace(/^\(\d+\+?\)\s*/, '').trim();
+// Le titre identifie la page. On retire ce qui change sans changer de page : le compteur
+// de notifications « (3) Titre », et le témoin de son (« YouTube 🔊 », « - Audio playing »)
+// qui apparaît et disparaît quand une vidéo joue ou se met en pause.
+const SOUND_MARKS = /[\u{1F507}-\u{1F50A}]\uFE0F?/gu;
+const SOUND_SUFFIX = /\s*[-–—]\s*(audio playing|audio muted|playing audio|lecture audio en cours|lecture du son en cours|son coupé|audio coupé)\s*$/i;
+const normTitle = (t) =>
+  String(t || '')
+    .replace(SOUND_MARKS, '')
+    .replace(/^\s*\(\d+\+?\)\s*/, '')
+    .replace(SOUND_SUFFIX, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function titleMatches(pin, win) {
   return !pin.title || !win.title || normTitle(win.title) === pin.title;
@@ -2848,12 +2858,21 @@ function windowAt(p) {
 
 // Accroche un nouvel élément à la fenêtre sous son centre (rien sous lui : il reste libre).
 function pinNew(s) {
-  if (!settings.sticky || !windows.length) return;
+  if (!settings.sticky) return;
+  if (!windows.length) {
+    console.warn('[FreeBrush] Sticky : aucune liste de fenêtres reçue, le dessin reste libre.');
+    toast('Sticky : la liste des fenêtres n’arrive pas · le dessin reste libre', 2600);
+    return;
+  }
   syncPins();
   const b = bboxOf(s);
   const win = windowAt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
-  if (!win) return;
+  if (!win) {
+    console.warn('[FreeBrush] Sticky : aucune fenêtre sous le dessin, il reste libre.');
+    return;
+  }
   s.pin = { wid: win.id, title: normTitle(win.title), app: win.app };
+  console.log(`[FreeBrush] Sticky : accroché à ${win.app} « ${s.pin.title} » (fenêtre ${win.id}).`);
   if (!pinAt.has(win.id)) pinAt.set(win.id, { x: win.x, y: win.y });
   if (!pinnedBefore) {
     pinnedBefore = true;
@@ -2989,7 +3008,11 @@ async function startTracking(wid) {
   if (wid === null) return;
   const token = tracker.token;
   const id = await api.stickySource(wid);
-  if (token !== tracker.token || !id) return;
+  if (token !== tracker.token) return;
+  if (!id) {
+    console.warn(`[FreeBrush] Sticky : fenêtre ${wid} introuvable pour la capture (défilement non suivi).`);
+    return;
+  }
   let stream = null;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -3017,6 +3040,7 @@ async function startTracking(wid) {
   }
   tracker.video.srcObject = stream;
   tracker.video.play().catch(() => {});
+  console.log(`[FreeBrush] Sticky : suivi du défilement de la fenêtre ${wid}.`);
   watchFrames(token);
 }
 
@@ -3056,6 +3080,10 @@ function sampleFrame() {
   // Un autre onglet ou une autre page : on repart de zéro, sans comparer.
   if (tracker.prev && tracker.title === title) {
     const px = SCROLL.findShift(tracker.prev, cur, rows);
+    if (px && !tracker.sawScroll) {
+      tracker.sawScroll = true;
+      console.log('[FreeBrush] Sticky : premier défilement détecté.');
+    }
     if (px) {
       const dy = -px * (win.h / rows); // pixels de l'image → points de l'écran
       const due = scrollDue.get(tracker.wid);
