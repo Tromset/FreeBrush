@@ -299,7 +299,6 @@ ObjC.import('Foundation');
 const out = $.NSFileHandle.fileHandleWithStandardOutput;
 let last = '';
 for (;;) {
-  const pool = $.NSAutoreleasePool.alloc.init;
   try {
     const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
     const wins = [];
@@ -315,12 +314,15 @@ for (;;) {
       out.writeData($(s + '\\n').dataUsingEncoding($.NSUTF8StringEncoding));
     }
   } catch (e) {}
-  pool.drain;
   delay(0.05);
 }`;
+// Pas de NSAutoreleasePool ici : JXA refuse d'en garder un (« Cannot retain an autorelease
+// pool ») et le script s'arrête dès le premier tour. La mémoire reste contenue parce que le
+// script est relancé régulièrement (voir startWindowWatch).
 
 let watcher = null;
 let watcherRecycle = null;
+let watcherFailures = 0; // arrêts d'affilée sans avoir rien envoyé
 let lastWindows = [];
 let stickySource = null; // source de capture de la fenêtre suivie (repli getDisplayMedia)
 
@@ -338,8 +340,12 @@ function startWindowWatch() {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let reported = false;
+  let errors = '';
   proc.stderr.setEncoding('utf8');
-  proc.stderr.on('data', (t) => console.warn('[FreeBrush] Suivi des fenêtres :', t.trim()));
+  proc.stderr.on('data', (t) => {
+    errors = (errors + t).slice(-2000);
+    console.warn('[FreeBrush] Suivi des fenêtres :', t.trim().split('\n')[0]);
+  });
   watcher = proc;
   proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', (chunk) => {
@@ -352,6 +358,7 @@ function startWindowWatch() {
         lastWindows = JSON.parse(line);
         if (!reported) {
           reported = true;
+          watcherFailures = 0;
           console.log(`[FreeBrush] Sticky : ${lastWindows.length} fenêtre(s) suivie(s).`);
         }
         sendWindows();
@@ -361,16 +368,25 @@ function startWindowWatch() {
     }
   });
   proc.on('error', (err) => console.warn('[FreeBrush] Suivi des fenêtres indisponible :', err.message));
-  proc.on('exit', () => {
+  proc.on('exit', (code, signal) => {
     if (watcher !== proc) return;
     watcher = null;
     clearTimeout(watcherRecycle);
-    // Le script s'est arrêté (ou a été recyclé) : on le relance s'il sert encore.
-    if (wantWindowWatch()) setTimeout(updateWindowWatch, 800);
+    // Le script s'est arrêté (ou a été recyclé) : on le relance s'il sert encore. S'il
+    // tombe sans rien envoyer, on le dit et on espace les essais.
+    if (!reported) {
+      watcherFailures++;
+      console.warn(
+        `[FreeBrush] Sticky : le script des fenêtres s'est arrêté sans réponse (${signal || `code ${code}`}, essai ${watcherFailures}).` +
+          (errors ? `\n${errors.trim().split('\n').slice(0, 3).join('\n')}` : '')
+      );
+    }
+    const wait = watcherFailures >= 3 ? 15000 : 800;
+    if (wantWindowWatch()) setTimeout(updateWindowWatch, wait);
   });
-  // Recyclé toutes les 10 minutes : la mémoire du script reste petite.
+  // Recyclé toutes les 5 minutes : la mémoire du script reste petite.
   clearTimeout(watcherRecycle);
-  watcherRecycle = setTimeout(() => proc.kill(), 10 * 60 * 1000);
+  watcherRecycle = setTimeout(() => proc.kill(), 5 * 60 * 1000);
 }
 
 function stopWindowWatch() {
