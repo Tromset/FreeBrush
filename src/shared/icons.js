@@ -13,6 +13,14 @@ window.FB_ICONS = (() => {
     highlighter: svg('<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>'),
     arrow: svg('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>'),
     rect: svg('<rect x="3" y="3" width="18" height="18" rx="2"/>'),
+    line: svg('<path d="M5 19 19 5"/>'),
+    arrow2: svg('<path d="M6 18 18 6"/><path d="M10 6h8v8"/><path d="M14 18H6v-8"/>'),
+    triangle: svg('<path d="M12 3.5 21.5 20h-19z"/>'),
+    diamond: svg('<path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/>'),
+    star: svg('<path d="M11.53 2.3a.53.53 0 0 1 .94 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.75a.53.53 0 0 1 .3.9l-3.74 3.65a2.12 2.12 0 0 0-.61 1.87l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .3-.9l5.16-.76a2.12 2.12 0 0 0 1.6-1.16z"/>'),
+    shapes: svg('<path d="M8.3 10a.7.7 0 0 1-.63-1.08L11.4 3a.7.7 0 0 1 1.2-.04L16.3 8.9a.7.7 0 0 1-.57 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>'),
+    // Éclaboussure de peinture : le mode sticky (les dessins collent à la fenêtre).
+    splash: svg('<path d="M12.2 5.2c1 0 1.3 2 2.3 2.4 1 .4 2.4-1.1 3.2-.4.8.7-.5 2.4-.2 3.4.3 1 2.3 1.3 2.2 2.4-.1 1.1-2.2 1-2.8 1.9-.6.9.3 2.8-.7 3.4-1 .6-2.3-1.1-3.4-1.1-1.2 0-2.2 1.7-3.3 1.2-1.1-.5-.4-2.5-1.1-3.3-.7-.8-2.8-.6-3-1.7-.2-1.1 1.8-1.6 2-2.6.2-1-1.3-2.5-.6-3.3.8-.8 2.3.5 3.3 0 1-.5 1.1-2.3 2.1-2.3z"/><circle cx="4.2" cy="6.4" r=".9"/><circle cx="4.6" cy="19.4" r="1.4"/><circle cx="20.2" cy="20.2" r=".8"/>'),
     ellipse: svg('<circle cx="12" cy="12" r="9.5"/>'),
     text: svg('<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>'),
     eraser: svg('<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>'),
@@ -35,7 +43,7 @@ window.FB_ICONS = (() => {
   };
 })();
 
-// Logo : pinceau rose au contour prune, même géométrie que l'icône de l'app.
+// Logo : pinceau bleu ciel au contour marine, même géométrie que l'icône de l'app.
 window.FB_LOGO = (size = 28) => `
 <svg width="${size}" height="${size}" viewBox="8 8 48 48" aria-hidden="true" class="logo">
   <g stroke-linecap="round" fill="none">
