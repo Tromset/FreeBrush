@@ -3,6 +3,10 @@ dist/
 build/
 .DS_Store
 
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
 # Raccourcis Finder (glisser un fichier sur la page GitHub crée ce genre de lien)
 *.fileloc
 *.dmg

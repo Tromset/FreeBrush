@@ -47,6 +47,17 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # Le cœur de l'app est en Rust (Tauri) : les deux architectures pour l'app universelle.
+      - name: Rust (Apple Silicon + Intel)
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Tests du cœur Rust
+        run: npm test
+
       - name: Compile l'app et le .dmg universel
         run: bash scripts/build-mac.sh --dmg --universal
 

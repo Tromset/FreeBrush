@@ -6,14 +6,15 @@ Dessine et annote directement sur ton écran. L'interface reprend la structure d
 
 FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.8, sur Mac Intel et Apple Silicon.
 
-- Electron reste en version **43** (`"electron": "~43.9.1"`). Electron 44 et plus exige macOS 13 (Ventura) : la compilation refuse de partir si quelqu'un monte la version.
+- Le cœur de l'app est en **Rust** avec [Tauri 2](https://tauri.app) : l'app est bien plus légère qu'avec Electron (pas de Chromium embarqué, elle utilise le moteur web de macOS). Elle déclare macOS 12 comme minimum, et la compilation le vérifie.
+- Rust : installe-le une fois avec `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Il sert à compiler l'app (`npm start`, `npm run build`, `freebrush update`).
 - Node.js : prends la version **22 LTS**. Node 24 et plus exige macOS 13.5 et ne s'installe pas sur Monterey.
 
 ## Lancer
 
 ```bash
 npm install      # une seule fois
-npm start        # premier lancement
+npm start        # premier lancement (compile le cœur Rust, quelques minutes la première fois)
 npm link         # une seule fois : installe la commande `freebrush`
 ```
 
@@ -65,7 +66,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.5.3-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.6.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -149,7 +150,7 @@ Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) es
 - un autre onglet ou une autre vidéo (le titre de la fenêtre change) : le dessin se cache, et revient quand on y retourne ;
 - en quittant le mode dessin, les dessins accrochés restent à l'écran et les clics passent au travers ; les autres sont effacés, sauf avec « Garder les dessins en sortant ».
 
-Le défilement est mesuré en filmant la fenêtre suivie (image par image, sur place, rien ne sort de la machine). macOS demande donc l'autorisation **Enregistrement de l'écran** pour FreeBrush (Réglages Système → Confidentialité et sécurité) : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page (zoom, redimensionnement) n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+Le défilement est mesuré en capturant la fenêtre suivie (une image réduite toutes les 70 ms, sur place, rien ne sort de la machine). macOS demande donc l'autorisation **Enregistrement de l'écran** pour FreeBrush (Réglages Système → Confidentialité et sécurité) : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page (zoom, redimensionnement) n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
 
 En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, accroche, capture, défilement détecté, erreurs).
 
@@ -223,9 +224,11 @@ Option **Garder les dessins en sortant** : après `Échap`, les traits restent a
 ## Structure
 
 ```
-bin/free-brush.js     commande terminal (lance Electron en arrière-plan)
+bin/free-brush.js     commande terminal (lance l'app en arrière-plan)
 bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
-src/main.js           process principal : raccourci global, overlay, barre de menus, réglages
+src-tauri/            cœur de l'app en Rust (Tauri) : raccourci global, overlay, barre de menus, réglages
+src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics)
+src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/overlay/          calque transparent plein écran + barre d'outils
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
 src/settings/         fenêtre de réglages

@@ -2978,9 +2978,9 @@ api.onWindows((list) => {
 });
 
 // --- Suivi du défilement : la fenêtre au premier plan qui porte des dessins visibles ---
-const tracker = { wid: null, stream: null, video: null, prev: null, title: '', busy: false, fresh: false, last: 0, token: 0 };
-const sampler = document.createElement('canvas');
-const sctx = sampler.getContext('2d', { willReadFrequently: true });
+// Le cœur Rust capture la fenêtre suivie toutes les 70 ms, réduite à quelques colonnes
+// en niveaux de gris ; on compare chaque image à la précédente (scroll-match.js).
+const tracker = { wid: null, frame: null, prev: null, rows: 0, title: '', token: 0, sawScroll: false };
 
 function pickTracked() {
   const active = mode !== 'off' && strokes.some((s) => s.pin);
@@ -2989,89 +2989,57 @@ function pickTracked() {
   if (wid !== tracker.wid) startTracking(wid);
 }
 
-function stopTracking() {
+function resetTracker() {
   tracker.token++;
-  if (tracker.stream) for (const t of tracker.stream.getTracks()) t.stop();
-  if (tracker.video) tracker.video.srcObject = null;
-  tracker.stream = null;
+  tracker.frame = null;
   tracker.prev = null;
   tracker.wid = null;
 }
 
-async function startTracking(wid) {
-  stopTracking();
-  tracker.wid = wid;
-  if (wid === null) return;
-  const token = tracker.token;
-  const id = await api.stickySource(wid);
-  if (token !== tracker.token) return;
-  if (!id) {
-    console.warn(`[FreeBrush] Sticky : fenêtre ${wid} introuvable pour la capture (défilement non suivi).`);
-    return;
-  }
-  let stream = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxFrameRate: 30 } },
-    });
-  } catch {
-    try {
-      // Repli : la même fenêtre, servie par le process principal.
-      stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: 30 } });
-    } catch (err) {
-      console.warn('[FreeBrush] Suivi du défilement indisponible :', err && err.message);
-    }
-  }
-  if (!stream) return;
-  if (token !== tracker.token) {
-    for (const t of stream.getTracks()) t.stop();
-    return;
-  }
-  tracker.stream = stream;
-  if (!tracker.video) {
-    tracker.video = document.createElement('video');
-    tracker.video.muted = true;
-    tracker.video.playsInline = true;
-  }
-  tracker.video.srcObject = stream;
-  tracker.video.play().catch(() => {});
-  console.log(`[FreeBrush] Sticky : suivi du défilement de la fenêtre ${wid}.`);
-  watchFrames(token);
+function stopTracking() {
+  const was = tracker.wid;
+  resetTracker();
+  if (was !== null) api.stickyTrack(null);
 }
 
-// Une image neuve toutes les ~70 ms au plus.
-function watchFrames(token) {
-  const v = tracker.video;
-  if (!v || token !== tracker.token) return;
-  if (v.requestVideoFrameCallback) {
-    v.requestVideoFrameCallback(() => {
-      if (token !== tracker.token) return;
-      tracker.fresh = true;
-      watchFrames(token);
-    });
-  } else {
-    tracker.fresh = true;
+async function startTracking(wid) {
+  resetTracker();
+  tracker.wid = wid;
+  const token = tracker.token;
+  const ok = await api.stickyTrack(wid);
+  if (wid === null || token !== tracker.token) return;
+  if (!ok) {
+    console.warn(`[FreeBrush] Sticky : fenêtre ${wid} impossible à capturer (défilement non suivi).`);
+    return;
   }
+  console.log(`[FreeBrush] Sticky : suivi du défilement de la fenêtre ${wid}.`);
+}
+
+api.onStickyFrame((f) => {
+  if (f.wid === tracker.wid) tracker.frame = f;
+});
+
+// Image en base64 (un octet de gris par pixel) → luminosité, comme FB_SCROLL.lumaOf.
+function frameLuma(b64) {
+  const bin = atob(b64);
+  const out = new Float32Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 function sampleFrame() {
-  const v = tracker.video;
+  const f = tracker.frame;
   const win = winById.get(tracker.wid);
-  if (!tracker.stream || !v || !win || !tracker.fresh || v.readyState < 2 || !v.videoHeight) return;
-  const now = performance.now();
-  if (now - tracker.last < 70) return;
-  tracker.fresh = !v.requestVideoFrameCallback;
-  tracker.last = now;
+  if (!f || !win) return;
+  tracker.frame = null;
   const SCROLL = window.FB_SCROLL;
-  const rows = Math.min(v.videoHeight, 2400);
-  if (sampler.width !== SCROLL.COLS || sampler.height !== rows) {
-    sampler.width = SCROLL.COLS;
-    sampler.height = rows;
+  const rows = f.rows;
+  if (f.cols !== SCROLL.COLS) return;
+  if (tracker.rows !== rows) {
+    tracker.rows = rows;
     tracker.prev = null;
   }
-  sctx.drawImage(v, 0, 0, SCROLL.COLS, rows);
-  const cur = SCROLL.lumaOf(sctx.getImageData(0, 0, SCROLL.COLS, rows).data, rows);
+  const cur = frameLuma(f.luma);
   const title = normTitle(win.title);
   // Un autre onglet ou une autre page : on repart de zéro, sans comparer.
   if (tracker.prev && tracker.title === title) {
