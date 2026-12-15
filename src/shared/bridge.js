@@ -1,0 +1,91 @@
+// Pont entre les pages (overlay, réglages) et le cœur Rust de FreeBrush (Tauri).
+// Il expose window.freebrush avec la même interface que l'ancien preload d'Electron :
+// overlay.js et settings.js n'ont pas à savoir qui leur répond.
+(() => {
+  const T = window.__TAURI__;
+  const invoke = T.core.invoke;
+
+  // Les écouteurs Tauri sont branchés tout de suite, avant que les pages s'abonnent :
+  // aucun message n'est perdu, et le cœur n'écrit à la page qu'une fois prévenu.
+  const subs = {};
+  const on = (name, cb) => (subs[name] ||= []).push(cb);
+  const fire = (name, ...args) => (subs[name] || []).forEach((cb) => cb(...args));
+
+  // Mode souris : les clics traversent l'overlay et la page ne voit plus le pointeur.
+  // Le cœur envoie sa position ; quand il entre sur une barre, on rejoue le
+  // « mouseenter » que la page attend pour reprendre les clics.
+  const HOT = ['#bar', '#textbar', '#selbar'];
+  const inside = new Set();
+  function pointer({ x, y }) {
+    for (const sel of HOT) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const hit = r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      if (hit && !inside.has(sel)) {
+        inside.add(sel);
+        el.dispatchEvent(new MouseEvent('mouseenter'));
+      } else if (!hit) {
+        inside.delete(sel);
+      }
+    }
+  }
+
+  const EVENTS = {
+    'settings:changed': (s) => fire('settings', s),
+    'settings:section': (section) => fire('section', section),
+    'overlay:mode': (p) => fire('mode', p.mode, p.settings, p.insets || null, p.opts || null),
+    'overlay:clear': () => fire('clear'),
+    'overlay:resume': () => fire('resume'),
+    'overlay:windows': (list) => fire('windows', list),
+    'overlay:pointer': pointer,
+    'sticky:frame': (f) => fire('frame', f),
+  };
+  const ready = Promise.all(Object.entries(EVENTS).map(([name, fn]) => T.event.listen(name, (e) => fn(e.payload))));
+  window.addEventListener('load', () => ready.then(() => invoke('window_ready')));
+
+  // Les messages [FreeBrush] et les erreurs s'affichent dans le terminal de l'app.
+  const send = (level, args) => {
+    const message = args.map((a) => (a instanceof Error ? a.stack || a.message : typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+    if (level === 'error' || message.startsWith('[FreeBrush]')) invoke('log', { level, message }).catch(() => {});
+  };
+  for (const level of ['log', 'warn', 'error']) {
+    const orig = console[level].bind(console);
+    console[level] = (...args) => {
+      orig(...args);
+      send(level, args);
+    };
+  }
+  window.addEventListener('error', (e) => send('error', [e.error || e.message]));
+  window.addEventListener('unhandledrejection', (e) => send('error', [e.reason]));
+
+  window.freebrush = {
+    platform: window.__FREEBRUSH_PLATFORM__ || 'darwin',
+
+    getSettings: () => invoke('settings_get'),
+    setSettings: (patch) => invoke('settings_set', { patch }),
+    onSettings: (cb) => on('settings', cb),
+    getInfo: () => invoke('app_info'),
+    onSection: (cb) => on('section', cb),
+
+    // Enregistrement du raccourci : on libère le raccourci global le temps de la saisie.
+    suspendShortcut: () => invoke('shortcut_suspend'),
+    resumeShortcut: () => invoke('shortcut_resume'),
+
+    toggleDraw: () => invoke('draw_toggle'),
+
+    // Overlay
+    onMode: (cb) => on('mode', cb),
+    onClear: (cb) => on('clear', cb),
+    exit: () => invoke('overlay_exit'),
+    // Mode souris : les clics traversent l'overlay, sauf sur la barre d'outils.
+    setMouseMode: (on) => invoke('overlay_mouse_mode', { on: !!on }),
+    setPointerThrough: (through) => invoke('overlay_through', { through: !!through }),
+    onResume: (cb) => on('resume', cb),
+    reportCount: (n, pinned = 0) => invoke('overlay_count', { n, pinned }),
+    // Mode sticky : fenêtres visibles, et images réduites de la fenêtre suivie (défilement).
+    onWindows: (cb) => on('windows', cb),
+    stickyTrack: (wid) => invoke('sticky_track', { wid }),
+    onStickyFrame: (cb) => on('frame', cb),
+  };
+})();

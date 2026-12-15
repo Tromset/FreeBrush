@@ -22,7 +22,6 @@ const TOOLS = [
   { id: 'mouse', label: 'Souris : cliquer et écrire dans les autres apps', key: 'M' },
   { id: 'select', label: 'Sélection', key: 'V' },
   { id: 'pen', label: 'Stylo', key: 'P' },
-  { id: 'highlighter', label: 'Surligneur', key: 'H' },
   { id: 'text', label: 'Texte', key: 'T' },
   { id: 'eraser', label: 'Gomme', key: 'E' },
 ];
@@ -131,7 +130,7 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const lineWidthOf = (s) => (s.tool === 'highlighter' ? s.size * 3 : s.size);
+const lineWidthOf = (s) => s.size;
 const eraserRadius = () => Math.max(8, state.size * 2);
 
 function drawSmoothPath(ctx, pts) {
@@ -252,11 +251,10 @@ function drawStroke(ctx, s) {
   ctx.strokeStyle = s.color;
   ctx.fillStyle = s.color;
   ctx.lineWidth = lineWidthOf(s);
-  ctx.globalAlpha = (s.tool === 'highlighter' ? 0.35 : 1) * opacityOf(s);
+  ctx.globalAlpha = opacityOf(s);
 
   switch (s.tool) {
     case 'pen':
-    case 'highlighter':
       drawSmoothPath(ctx, s.points);
       break;
     case 'arrow': {
@@ -667,7 +665,7 @@ const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
 const HANDLE_DIRS = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: -3, n: -2, ne: -1 }; // en huitièmes de tour
 const ORIGIN = { x: 0, y: 0 };
 
-const isPath = (s) => s.tool === 'pen' || s.tool === 'highlighter';
+const isPath = (s) => s.tool === 'pen';
 const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star']);
 const isBox = (s) => BOX_TOOLS.has(s.tool);
 const selItems = () => strokes.filter((s) => selected.has(s.id));
@@ -1517,7 +1515,7 @@ live.addEventListener('pointermove', (e) => {
     return;
   }
   if (!current) return;
-  if (current.tool === 'pen' || current.tool === 'highlighter') {
+  if (current.tool === 'pen') {
     for (const ev of events.length ? events : [e]) {
       const q = point(ev);
       const last = current.points[current.points.length - 1];
@@ -1556,7 +1554,7 @@ function endGesture() {
   const s = current;
   current = null;
   renderLive();
-  const isShape = s.tool !== 'pen' && s.tool !== 'highlighter';
+  const isShape = s.tool !== 'pen';
   if (isShape && Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) < 3) return;
   if (s.afterDeselect) {
     // Le clic servait seulement à retirer la sélection : pas de point parasite.
@@ -1585,7 +1583,6 @@ live.addEventListener('dblclick', (e) => {
 function moveCursor() {
   let d;
   if (state.tool === 'eraser') d = eraserRadius() * 2;
-  else if (state.tool === 'highlighter') d = state.size * 3;
   else d = Math.max(state.size, 6);
   cursorEl.style.width = `${d}px`;
   cursorEl.style.height = `${d}px`;
@@ -1595,7 +1592,6 @@ function moveCursor() {
 function updateCursorStyle() {
   cursorEl.className = '';
   if (state.tool === 'eraser') cursorEl.classList.add('eraser');
-  if (state.tool === 'highlighter') cursorEl.classList.add('highlighter');
   cursorEl.style.setProperty('--cursor-color', state.color);
   cursorEl.classList.toggle('visible', !overUI && !hoverCur && !['text', 'select', 'mouse'].includes(state.tool));
   document.body.classList.toggle('text-tool', state.tool === 'text');
@@ -1659,7 +1655,7 @@ function buildBar() {
     b.dataset.tool = t.id;
     tools.append(b);
     // Le signet Formes prend la place des anciens boutons flèche, rectangle et ellipse.
-    if (t.id === 'highlighter') tools.append($('#shapepick'));
+    if (t.id === 'pen') tools.append($('#shapepick'));
   }
   buildShapePop();
   buildSticky();
@@ -2982,9 +2978,9 @@ api.onWindows((list) => {
 });
 
 // --- Suivi du défilement : la fenêtre au premier plan qui porte des dessins visibles ---
-const tracker = { wid: null, stream: null, video: null, prev: null, title: '', busy: false, fresh: false, last: 0, token: 0 };
-const sampler = document.createElement('canvas');
-const sctx = sampler.getContext('2d', { willReadFrequently: true });
+// Le cœur Rust capture la fenêtre suivie toutes les 70 ms, réduite à quelques colonnes
+// en niveaux de gris ; on compare chaque image à la précédente (scroll-match.js).
+const tracker = { wid: null, frame: null, prev: null, rows: 0, title: '', token: 0, sawScroll: false };
 
 function pickTracked() {
   const active = mode !== 'off' && strokes.some((s) => s.pin);
@@ -2993,89 +2989,57 @@ function pickTracked() {
   if (wid !== tracker.wid) startTracking(wid);
 }
 
-function stopTracking() {
+function resetTracker() {
   tracker.token++;
-  if (tracker.stream) for (const t of tracker.stream.getTracks()) t.stop();
-  if (tracker.video) tracker.video.srcObject = null;
-  tracker.stream = null;
+  tracker.frame = null;
   tracker.prev = null;
   tracker.wid = null;
 }
 
-async function startTracking(wid) {
-  stopTracking();
-  tracker.wid = wid;
-  if (wid === null) return;
-  const token = tracker.token;
-  const id = await api.stickySource(wid);
-  if (token !== tracker.token) return;
-  if (!id) {
-    console.warn(`[FreeBrush] Sticky : fenêtre ${wid} introuvable pour la capture (défilement non suivi).`);
-    return;
-  }
-  let stream = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxFrameRate: 30 } },
-    });
-  } catch {
-    try {
-      // Repli : la même fenêtre, servie par le process principal.
-      stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: 30 } });
-    } catch (err) {
-      console.warn('[FreeBrush] Suivi du défilement indisponible :', err && err.message);
-    }
-  }
-  if (!stream) return;
-  if (token !== tracker.token) {
-    for (const t of stream.getTracks()) t.stop();
-    return;
-  }
-  tracker.stream = stream;
-  if (!tracker.video) {
-    tracker.video = document.createElement('video');
-    tracker.video.muted = true;
-    tracker.video.playsInline = true;
-  }
-  tracker.video.srcObject = stream;
-  tracker.video.play().catch(() => {});
-  console.log(`[FreeBrush] Sticky : suivi du défilement de la fenêtre ${wid}.`);
-  watchFrames(token);
+function stopTracking() {
+  const was = tracker.wid;
+  resetTracker();
+  if (was !== null) api.stickyTrack(null);
 }
 
-// Une image neuve toutes les ~70 ms au plus.
-function watchFrames(token) {
-  const v = tracker.video;
-  if (!v || token !== tracker.token) return;
-  if (v.requestVideoFrameCallback) {
-    v.requestVideoFrameCallback(() => {
-      if (token !== tracker.token) return;
-      tracker.fresh = true;
-      watchFrames(token);
-    });
-  } else {
-    tracker.fresh = true;
+async function startTracking(wid) {
+  resetTracker();
+  tracker.wid = wid;
+  const token = tracker.token;
+  const ok = await api.stickyTrack(wid);
+  if (wid === null || token !== tracker.token) return;
+  if (!ok) {
+    console.warn(`[FreeBrush] Sticky : fenêtre ${wid} impossible à capturer (défilement non suivi).`);
+    return;
   }
+  console.log(`[FreeBrush] Sticky : suivi du défilement de la fenêtre ${wid}.`);
+}
+
+api.onStickyFrame((f) => {
+  if (f.wid === tracker.wid) tracker.frame = f;
+});
+
+// Image en base64 (un octet de gris par pixel) → luminosité, comme FB_SCROLL.lumaOf.
+function frameLuma(b64) {
+  const bin = atob(b64);
+  const out = new Float32Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 function sampleFrame() {
-  const v = tracker.video;
+  const f = tracker.frame;
   const win = winById.get(tracker.wid);
-  if (!tracker.stream || !v || !win || !tracker.fresh || v.readyState < 2 || !v.videoHeight) return;
-  const now = performance.now();
-  if (now - tracker.last < 70) return;
-  tracker.fresh = !v.requestVideoFrameCallback;
-  tracker.last = now;
+  if (!f || !win) return;
+  tracker.frame = null;
   const SCROLL = window.FB_SCROLL;
-  const rows = Math.min(v.videoHeight, 2400);
-  if (sampler.width !== SCROLL.COLS || sampler.height !== rows) {
-    sampler.width = SCROLL.COLS;
-    sampler.height = rows;
+  const rows = f.rows;
+  if (f.cols !== SCROLL.COLS) return;
+  if (tracker.rows !== rows) {
+    tracker.rows = rows;
     tracker.prev = null;
   }
-  sctx.drawImage(v, 0, 0, SCROLL.COLS, rows);
-  const cur = SCROLL.lumaOf(sctx.getImageData(0, 0, SCROLL.COLS, rows).data, rows);
+  const cur = frameLuma(f.luma);
   const title = normTitle(win.title);
   // Un autre onglet ou une autre page : on repart de zéro, sans comparer.
   if (tracker.prev && tracker.title === title) {
@@ -3302,7 +3266,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (e.key === 'Shift' && current && current.tool !== 'pen' && current.tool !== 'highlighter') {
+  if (e.key === 'Shift' && current && current.tool !== 'pen') {
     current.to = constrain(current.from, pointer, true, current.tool);
     renderLive();
     return;
@@ -3355,7 +3319,7 @@ window.addEventListener('keyup', (e) => {
     updateGesture();
     return;
   }
-  if (e.key === 'Shift' && current && current.tool !== 'pen' && current.tool !== 'highlighter') {
+  if (e.key === 'Shift' && current && current.tool !== 'pen') {
     current.to = pointer;
     renderLive();
   }
@@ -3400,7 +3364,8 @@ function applySettings(s) {
   stickyChanged();
   setState(
     {
-      tool: state.tool === 'mouse' ? 'mouse' : settings.tool || state.tool,
+      // L'ancien surligneur a disparu : un réglage qui le désigne encore revient au stylo.
+      tool: state.tool === 'mouse' ? 'mouse' : settings.tool === 'highlighter' ? 'pen' : settings.tool || state.tool,
       color: COLORS.normalize(settings.color) || state.color,
       opacity: COLORS.clampOpacity(settings.opacity ?? state.opacity),
       size: Number(settings.size) || state.size,

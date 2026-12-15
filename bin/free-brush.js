@@ -87,27 +87,39 @@ const foreground = args.includes('--foreground');
 const forceDev = args.includes('--dev');
 const appArgs = args.filter((a) => a !== '--foreground' && a !== '--dev');
 
-// On préfère l'app compilée (npm run build:install) ; sinon on lance les sources avec Electron.
+// On préfère l'app compilée (npm run build:install) ; sinon on compile et lance les sources.
 const INSTALLED = [
   '/Applications/FreeBrush.app',
   path.join(os.homedir(), 'Applications', 'FreeBrush.app'),
 ].map((p) => path.join(p, 'Contents', 'MacOS', 'FreeBrush'));
 
 let command = !forceDev && INSTALLED.find((p) => fs.existsSync(p));
-let commandArgs = appArgs;
+const commandArgs = appArgs;
 
 if (!command) {
-  try {
-    command = require('electron'); // chemin vers le binaire Electron
-  } catch {
-    console.error("Electron est introuvable. Lance d'abord `npm install` dans le dossier FreeBrush.");
+  // Sources : le cœur Rust (src-tauri) se compile en mode debug, les pages sont intégrées.
+  const { spawnSync } = require('node:child_process');
+  const root = path.join(__dirname, '..');
+  const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
+  const env = { ...process.env, PATH: `${cargoBin}${path.delimiter}${process.env.PATH || ''}` };
+  console.log('✦ Compilation des sources (Rust)…');
+  const r = spawnSync(
+    'cargo',
+    ['build', '--quiet', '--manifest-path', path.join(root, 'src-tauri', 'Cargo.toml'), '--features', 'tauri/custom-protocol'],
+    { stdio: 'inherit', env }
+  );
+  if (r.error || r.status !== 0) {
+    console.error(
+      r.error && r.error.code === 'ENOENT'
+        ? "✖ Rust est introuvable. Installe-le avec : curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"
+        : '✖ La compilation a échoué : regarde le message ci-dessus.'
+    );
     process.exit(1);
   }
-  commandArgs = [path.join(__dirname, '..'), ...appArgs];
+  command = path.join(root, 'src-tauri', 'target', 'debug', process.platform === 'win32' ? 'FreeBrush.exe' : 'FreeBrush');
 }
 
 const env = { ...process.env };
-delete env.ELECTRON_RUN_AS_NODE;
 
 const child = spawn(command, commandArgs, {
   detached: !foreground,

@@ -1,0 +1,1070 @@
+// FreeBrush : cœur de l'app en Rust (Tauri). Il remplace le processus principal
+// d'Electron : réglages, raccourci global, barre de menus, fenêtre de dessin
+// transparente, fenêtre de réglages, suivi des fenêtres du mode sticky.
+// Les pages (overlay et réglages) restent en HTML/JS dans ../src et parlent à ce
+// cœur par src/shared/bridge.js, qui garde l'interface de l'ancien preload.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod icons;
+#[cfg(target_os = "macos")]
+mod macos;
+mod settings;
+
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use settings::Settings;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::TrayIconBuilder;
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+const OVERLAY: &str = "overlay";
+const SETTINGS: &str = "settings";
+const TRAY: &str = "tray";
+
+// ---------------------------------------------------------------------------
+// État
+// ---------------------------------------------------------------------------
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    Off,
+    Draw,
+    Persist,
+}
+
+/// Fenêtre d'une autre app, en points de l'écran (mode sticky).
+#[derive(Clone, Serialize, PartialEq, Debug)]
+pub struct WinInfo {
+    pub id: u32,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub app: String,
+    pub title: String,
+}
+
+struct Inner {
+    data_dir: PathBuf,
+    settings: Settings,
+    mode: Mode,
+    /// Mode souris : en mode dessin, les clics traversent l'overlay.
+    mouse_mode: bool,
+    stroke_count: u64,
+    /// Dessins accrochés à une fenêtre (mode sticky).
+    pinned_count: u64,
+    /// Écran couvert par l'overlay : origine et échelle (points).
+    overlay_screen: Option<(f64, f64, f64)>,
+    overlay_ready: bool,
+    /// Entrée en mode dessin demandée avant que la page de l'overlay soit prête.
+    pending_enter: Option<Value>,
+    pending_section: Option<String>,
+    registered: Option<String>,
+    windows: Vec<WinInfo>,
+    /// Générations des fils d'arrière-plan : un fil s'arrête dès que la sienne change.
+    watch_gen: u64,
+    watching: bool,
+    pointer_gen: u64,
+    track_gen: u64,
+}
+
+struct AppState(Mutex<Inner>);
+
+fn state(app: &AppHandle) -> MutexGuard<'_, Inner> {
+    app.state::<AppState>()
+        .inner()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn settings_value(app: &AppHandle) -> Value {
+    Value::Object(state(app).settings.clone())
+}
+
+fn platform() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    }
+}
+
+fn init_script() -> String {
+    format!("window.__FREEBRUSH_PLATFORM__ = {:?};", platform())
+}
+
+// ---------------------------------------------------------------------------
+// Raccourci global
+// ---------------------------------------------------------------------------
+/// Accélérateur au format d'Electron (« Control+Shift+D ») vers celui de Tauri.
+fn hotkey_of(accel: &str) -> String {
+    accel
+        .split('+')
+        .map(|k| match k {
+            "Option" => "Alt".to_string(),
+            "Return" => "Enter".to_string(),
+            "Plus" => "Equal".to_string(),
+            k if k.starts_with("num") && k.len() == 4 => format!("Numpad{}", &k[3..]),
+            k => k.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+fn register_shortcut(app: &AppHandle, accel: &str) -> bool {
+    let gs = app.global_shortcut();
+    let old = state(app).registered.take();
+    if let Some(old) = old {
+        let _ = gs.unregister(hotkey_of(&old).as_str());
+    }
+    if accel.is_empty() {
+        return true;
+    }
+    match gs.register(hotkey_of(accel).as_str()) {
+        Ok(()) => {
+            state(app).registered = Some(accel.to_string());
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn pretty_shortcut(accel: &str) -> String {
+    if accel.is_empty() {
+        return "—".into();
+    }
+    let mac = cfg!(target_os = "macos");
+    accel
+        .split('+')
+        .map(|k| {
+            let m = if mac {
+                match k {
+                    "Control" => "⌃",
+                    "Alt" | "Option" => "⌥",
+                    "Shift" => "⇧",
+                    "Command" | "CommandOrControl" | "Super" => "⌘",
+                    _ => k,
+                }
+            } else {
+                match k {
+                    "Control" | "CommandOrControl" => "Ctrl+",
+                    "Alt" => "Alt+",
+                    "Shift" => "Maj+",
+                    "Super" => "Win+",
+                    _ => k,
+                }
+            };
+            m.to_string()
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Overlay de dessin
+// ---------------------------------------------------------------------------
+fn overlay(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(OVERLAY)
+}
+
+fn ensure_overlay(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(w) = overlay(app) {
+        return Some(w);
+    }
+    state(app).overlay_ready = false;
+    let builder = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("overlay/index.html".into()))
+        .title("FreeBrush")
+        .visible(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        // Mode souris : le premier clic sur la barre d'outils compte, même fenêtre inactive.
+        .accept_first_mouse(true)
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
+        .initialization_script(init_script());
+    match builder.build() {
+        Ok(w) => {
+            #[cfg(target_os = "macos")]
+            if let Ok(ns) = w.ns_window() {
+                macos::float_overlay(ns);
+            }
+            Some(w)
+        }
+        Err(err) => {
+            eprintln!("[FreeBrush] Fenêtre de dessin impossible à créer : {err}");
+            None
+        }
+    }
+}
+
+/// Écran sous le pointeur : (origine x, origine y, largeur, hauteur, échelle, marge haute, marge basse), en points.
+fn screen_under_cursor(app: &AppHandle) -> Option<(f64, f64, f64, f64, f64, f64, f64)> {
+    let cursor = app.cursor_position().ok();
+    let monitor = cursor
+        .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let s = monitor.scale_factor();
+    let (p, z, wa) = (monitor.position(), monitor.size(), monitor.work_area());
+    let (x, y, w, h) = (p.x as f64 / s, p.y as f64 / s, z.width as f64 / s, z.height as f64 / s);
+    // Marges pour que la barre d'outils ne passe pas sous le Dock / la barre de menus.
+    let top = ((wa.position.y - p.y) as f64 / s).max(0.0);
+    let bottom = (((p.y + z.height as i32) - (wa.position.y + wa.size.height as i32)) as f64 / s).max(0.0);
+    Some((x, y, w, h, s, top, bottom))
+}
+
+fn send_overlay(app: &AppHandle, event: &str, payload: Value) {
+    let _ = app.emit_to(OVERLAY, event, payload);
+}
+
+// opts.tool : outil à sélectionner en entrant (ex. 'text' pour `freebrush write`).
+fn enter_draw(app: &AppHandle, opts: Value) {
+    let Some(ov) = ensure_overlay(app) else { return };
+    {
+        let mut st = state(app);
+        if !st.overlay_ready {
+            st.pending_enter = Some(opts);
+            return;
+        }
+    }
+    let Some((x, y, w, h, scale, top, bottom)) = screen_under_cursor(app) else {
+        return;
+    };
+    let (clear, settings) = {
+        let mut st = state(app);
+        let clear = st.overlay_screen.map(|(ox, oy, _)| (ox, oy) != (x, y)).unwrap_or(false) && st.stroke_count > 0;
+        st.overlay_screen = Some((x, y, scale));
+        st.mouse_mode = false;
+        st.mode = Mode::Draw;
+        (clear, Value::Object(st.settings.clone()))
+    };
+    if clear {
+        send_overlay(app, "overlay:clear", Value::Null);
+    }
+    let _ = ov.set_position(LogicalPosition::new(x, y));
+    let _ = ov.set_size(LogicalSize::new(w, h));
+    let _ = ov.set_ignore_cursor_events(false);
+    send_overlay(
+        app,
+        "overlay:mode",
+        json!({ "mode": "draw", "settings": settings, "insets": { "top": top, "bottom": bottom }, "opts": opts }),
+    );
+    update_window_watch(app);
+    send_windows(app);
+    let _ = ov.show();
+    let _ = ov.set_focus();
+    update_menus(app);
+}
+
+fn exit_draw(app: &AppHandle) {
+    let Some(ov) = overlay(app) else { return };
+    let (keep, settings, keep_loose) = {
+        let mut st = state(app);
+        if st.mode != Mode::Draw {
+            return;
+        }
+        st.mouse_mode = false;
+        let keep_loose = settings::bool_of(&st.settings, "keepDrawings");
+        let keep = (keep_loose && st.stroke_count > 0) || st.pinned_count > 0;
+        st.mode = if keep { Mode::Persist } else { Mode::Off };
+        (keep, Value::Object(st.settings.clone()), keep_loose)
+    };
+    if keep {
+        // Les dessins restent affichés, mais les clics traversent l'overlay. Les dessins
+        // accrochés (sticky) restent toujours ; les autres seulement avec « Garder les dessins ».
+        let _ = ov.set_ignore_cursor_events(true);
+        send_overlay(
+            app,
+            "overlay:mode",
+            json!({ "mode": "persist", "settings": settings, "insets": null, "opts": { "keepLoose": keep_loose } }),
+        );
+    } else {
+        send_overlay(app, "overlay:mode", json!({ "mode": "off", "settings": settings }));
+        let _ = ov.hide();
+    }
+    update_window_watch(app);
+    update_menus(app);
+}
+
+fn clear_drawings(app: &AppHandle) {
+    let Some(ov) = overlay(app) else { return };
+    send_overlay(app, "overlay:clear", Value::Null);
+    let hide = {
+        let mut st = state(app);
+        st.pinned_count = 0;
+        if st.mode == Mode::Persist {
+            st.mode = Mode::Off;
+            Some(Value::Object(st.settings.clone()))
+        } else {
+            None
+        }
+    };
+    if let Some(settings) = hide {
+        send_overlay(app, "overlay:mode", json!({ "mode": "off", "settings": settings }));
+        let _ = ov.hide();
+    }
+    update_window_watch(app);
+    update_menus(app);
+}
+
+fn toggle_draw(app: &AppHandle) {
+    let (mode, mouse) = {
+        let st = state(app);
+        (st.mode, st.mouse_mode)
+    };
+    // En mode souris, le raccourci reprend le dessin plutôt que de le quitter.
+    match (mode, mouse) {
+        (Mode::Draw, true) => resume_drawing(app),
+        (Mode::Draw, false) => exit_draw(app),
+        _ => enter_draw(app, json!({})),
+    }
+}
+
+fn resume_drawing(app: &AppHandle) {
+    let ok = {
+        let st = state(app);
+        st.mode == Mode::Draw && st.mouse_mode
+    };
+    if ok {
+        send_overlay(app, "overlay:resume", Value::Null);
+    }
+}
+
+fn start_writing(app: &AppHandle) {
+    enter_draw(app, json!({ "tool": "text" }));
+}
+
+// Mode souris : les clics et la frappe vont aux autres apps ; seule la barre d'outils
+// reste cliquable. Electron transmettait le survol à la page ; ici, un petit fil suit
+// le pointeur et l'envoie à l'overlay, qui reprend les clics dès qu'il passe sur une barre.
+fn set_mouse_mode(app: &AppHandle, on: bool) {
+    let Some(ov) = overlay(app) else { return };
+    let gen = {
+        let mut st = state(app);
+        if st.mode != Mode::Draw {
+            return;
+        }
+        st.mouse_mode = on;
+        st.pointer_gen += 1;
+        st.pointer_gen
+    };
+    let _ = ov.set_ignore_cursor_events(on);
+    if on {
+        spawn_pointer_watch(app.clone(), gen);
+    } else {
+        let _ = ov.set_focus(); // les raccourcis du mode dessin répondent de nouveau
+    }
+    update_menus(app);
+}
+
+fn spawn_pointer_watch(app: AppHandle, gen: u64) {
+    std::thread::spawn(move || {
+        let mut last = (f64::NAN, f64::NAN);
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let screen = {
+                let st = state(&app);
+                if st.pointer_gen != gen || st.mode != Mode::Draw || !st.mouse_mode {
+                    return;
+                }
+                st.overlay_screen
+            };
+            let (Some((ox, oy, scale)), Ok(c)) = (screen, app.cursor_position()) else {
+                continue;
+            };
+            let p = (c.x / scale - ox, c.y / scale - oy);
+            if p != last {
+                last = p;
+                send_overlay(&app, "overlay:pointer", json!({ "x": p.0, "y": p.1 }));
+            }
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Mode sticky : fenêtres visibles et suivi du défilement (macOS)
+// ---------------------------------------------------------------------------
+fn want_window_watch(app: &AppHandle) -> bool {
+    if !cfg!(target_os = "macos") || overlay(app).is_none() {
+        return false;
+    }
+    let st = state(app);
+    st.mode != Mode::Off && (settings::bool_of(&st.settings, "sticky") || st.pinned_count > 0)
+}
+
+fn update_window_watch(app: &AppHandle) {
+    let want = want_window_watch(app);
+    let mut st = state(app);
+    if want == st.watching {
+        return;
+    }
+    st.watching = want;
+    st.watch_gen += 1;
+    #[cfg(target_os = "macos")]
+    if want {
+        let gen = st.watch_gen;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut reported = false;
+            loop {
+                let list = macos::window_list();
+                {
+                    let mut st = state(&app);
+                    if st.watch_gen != gen {
+                        return;
+                    }
+                    if st.windows == list {
+                        drop(st);
+                        std::thread::sleep(Duration::from_millis(50));
+                        continue;
+                    }
+                    st.windows = list;
+                }
+                if !reported {
+                    reported = true;
+                    println!(
+                        "[FreeBrush] Sticky : {} fenêtre(s) suivie(s).",
+                        state(&app).windows.len()
+                    );
+                }
+                send_windows(&app);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+    }
+}
+
+// Fenêtres en coordonnées de l'overlay (qui couvre l'écran du dessin).
+fn send_windows(app: &AppHandle) {
+    let (list, origin) = {
+        let st = state(app);
+        (st.windows.clone(), st.overlay_screen)
+    };
+    let Some((ox, oy, _)) = origin else { return };
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(
+            |w| json!({ "id": w.id, "x": w.x - ox, "y": w.y - oy, "w": w.w, "h": w.h, "app": w.app, "title": w.title }),
+        )
+        .collect();
+    send_overlay(app, "overlay:windows", Value::Array(list));
+}
+
+/// Suit le défilement d'une fenêtre : toutes les 70 ms, une image réduite à 32 colonnes
+/// en niveaux de gris part vers l'overlay, qui la compare à la précédente.
+#[tauri::command]
+fn sticky_track(app: AppHandle, wid: Option<u32>) -> bool {
+    let gen = {
+        let mut st = state(&app);
+        st.track_gen += 1;
+        st.track_gen
+    };
+    let Some(wid) = wid else { return true };
+    #[cfg(target_os = "macos")]
+    {
+        if macos::capture_luma(wid, 32).is_none() {
+            eprintln!(
+                "[FreeBrush] Capture de la fenêtre {wid} indisponible (autorisation « Enregistrement de l’écran » ?)."
+            );
+            return false;
+        }
+        std::thread::spawn(move || {
+            use base64::Engine;
+            loop {
+                if state(&app).track_gen != gen {
+                    return;
+                }
+                if let Some((rows, luma)) = macos::capture_luma(wid, 32) {
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(luma);
+                    send_overlay(
+                        &app,
+                        "sticky:frame",
+                        json!({ "wid": wid, "rows": rows, "cols": 32, "luma": b64 }),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(70));
+            }
+        });
+        true
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (gen, wid);
+        false
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fenêtre de réglages
+// ---------------------------------------------------------------------------
+fn set_dock(app: &AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if visible {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        let _ = app.set_activation_policy(policy);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, visible);
+}
+
+fn open_settings(app: &AppHandle, section: Option<&str>) {
+    if let Some(win) = app.get_webview_window(SETTINGS) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        if let Some(s) = section {
+            let _ = app.emit_to(SETTINGS, "settings:section", s);
+        }
+        return;
+    }
+    {
+        let mut st = state(app);
+        st.pending_section = section.map(str::to_string);
+    }
+    // Comme Handy : l'app ne s'affiche dans le Dock que tant que les réglages sont ouverts.
+    set_dock(app, true);
+    let dark = settings::str_of(&state(app).settings, "theme") == "dark";
+    let bg = if dark {
+        (0x2c, 0x2b, 0x29, 0xff)
+    } else {
+        (0xfb, 0xfb, 0xfb, 0xff)
+    };
+    #[allow(unused_mut)]
+    let mut builder = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings/index.html".into()))
+        .title("FreeBrush")
+        .inner_size(780.0, 580.0)
+        .min_inner_size(660.0, 480.0)
+        .center()
+        .visible(false)
+        .background_color(tauri::window::Color(bg.0, bg.1, bg.2, bg.3))
+        .initialization_script(init_script());
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(18.0, 18.0));
+    }
+    match builder.build() {
+        Ok(win) => {
+            // Filet de sécurité : la fenêtre s'affiche même si la page tarde à répondre.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1500));
+                let _ = win.show();
+            });
+        }
+        Err(err) => eprintln!("[FreeBrush] Réglages impossibles à ouvrir : {err}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Barre de menus (tray) et menu de l'app
+// ---------------------------------------------------------------------------
+fn item(
+    app: &AppHandle,
+    id: &str,
+    text: &str,
+    enabled: bool,
+    accel: Option<&str>,
+) -> tauri::Result<MenuItem<tauri::Wry>> {
+    MenuItem::with_id(app, id, text, enabled, accel)
+}
+
+fn draw_items(app: &AppHandle, with_accel: bool) -> tauri::Result<Vec<MenuItem<tauri::Wry>>> {
+    let (drawing, mouse, strokes, shortcut) = {
+        let st = state(app);
+        (
+            st.mode == Mode::Draw,
+            st.mouse_mode,
+            st.stroke_count > 0,
+            hotkey_of(settings::str_of(&st.settings, "shortcut")),
+        )
+    };
+    // L'accélérateur n'est qu'affiché : c'est le raccourci global qui agit.
+    let accel = if with_accel && !shortcut.is_empty() {
+        Some(shortcut.as_str())
+    } else {
+        None
+    };
+    let mut items = Vec::new();
+    if drawing && mouse {
+        items.push(item(app, "resume", "Reprendre le dessin", true, accel)?);
+    }
+    items.push(item(
+        app,
+        "toggle",
+        if drawing {
+            "Quitter le mode dessin"
+        } else {
+            "Activer le mode dessin"
+        },
+        true,
+        if drawing && mouse { None } else { accel },
+    )?);
+    items.push(item(app, "write", "Écrire sur l’écran", true, None)?);
+    items.push(item(app, "clear", "Effacer les dessins", strokes, None)?);
+    Ok(items)
+}
+
+fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    for it in draw_items(app, true)? {
+        menu.append(&it)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item(app, "settings", "Réglages…", true, None)?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&item(app, "quit", "Quitter FreeBrush", true, None)?)?;
+    Ok(menu)
+}
+
+// Menu de l'app (barre de menus macOS), en français.
+fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let sep = || PredefinedMenuItem::separator(app);
+    let main = Submenu::with_items(
+        app,
+        "FreeBrush",
+        true,
+        &[
+            &item(app, "about", "À propos de FreeBrush", true, None)?,
+            &sep()?,
+            &item(app, "prefs", "Réglages…", true, Some("CmdOrCtrl+Comma"))?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, Some("Masquer FreeBrush"))?,
+            &PredefinedMenuItem::hide_others(app, Some("Masquer les autres"))?,
+            &PredefinedMenuItem::show_all(app, Some("Tout afficher"))?,
+            &sep()?,
+            &item(app, "quit", "Quitter FreeBrush", true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let draw = Submenu::new(app, "Dessin", true)?;
+    for it in draw_items(app, false)? {
+        draw.append(&it)?;
+    }
+    draw.append(&sep()?)?;
+    draw.append(&item(app, "drawing", "Réglages du dessin…", true, None)?)?;
+    draw.append(&item(app, "keys", "Liste des raccourcis…", true, None)?)?;
+    let edit = Submenu::with_items(
+        app,
+        "Édition",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some("Annuler"))?,
+            &PredefinedMenuItem::redo(app, Some("Rétablir"))?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, Some("Couper"))?,
+            &PredefinedMenuItem::copy(app, Some("Copier"))?,
+            &PredefinedMenuItem::paste(app, Some("Coller"))?,
+            &PredefinedMenuItem::select_all(app, Some("Tout sélectionner"))?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Fenêtre",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("Réduire"))?,
+            &PredefinedMenuItem::close_window(app, Some("Fermer la fenêtre"))?,
+        ],
+    )?;
+    Menu::with_items(app, &[&main, &draw, &edit, &window])
+}
+
+fn update_menus(app: &AppHandle) {
+    if cfg!(target_os = "macos") {
+        if let Ok(menu) = build_app_menu(app) {
+            let _ = app.set_menu(menu);
+        }
+    }
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let shortcut = settings::str_of(&state(app).settings, "shortcut").to_string();
+        let _ = tray.set_tooltip(Some(format!(
+            "FreeBrush — {} pour dessiner",
+            pretty_shortcut(&shortcut)
+        )));
+        if let Ok(menu) = build_tray_menu(app) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "resume" => resume_drawing(app),
+        "toggle" => {
+            if state(app).mode == Mode::Draw {
+                exit_draw(app)
+            } else {
+                enter_draw(app, json!({}))
+            }
+        }
+        "write" => start_writing(app),
+        "clear" => clear_drawings(app),
+        "settings" | "prefs" => open_settings(app, Some("general")),
+        "about" => open_settings(app, Some("about")),
+        "drawing" => open_settings(app, Some("drawing")),
+        "keys" => open_settings(app, Some("keys")),
+        "quit" => app.exit(0),
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Commandes appelées par les pages (voir src/shared/bridge.js)
+// ---------------------------------------------------------------------------
+#[tauri::command]
+fn settings_get(app: AppHandle) -> Value {
+    settings_value(&app)
+}
+
+fn apply_theme(app: &AppHandle) {
+    let theme = match settings::str_of(&state(app).settings, "theme") {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    };
+    app.set_theme(theme);
+}
+
+#[tauri::command]
+fn settings_set(app: AppHandle, patch: Map<String, Value>) -> Value {
+    let current = settings::str_of(&state(&app).settings, "shortcut").to_string();
+    if let Some(Value::String(next)) = patch.get("shortcut") {
+        if *next != current && !register_shortcut(&app, next) {
+            register_shortcut(&app, &current);
+            return json!({
+                "ok": false,
+                "error": "Combinaison indisponible : déjà prise par une autre app ou invalide.",
+                "settings": settings_value(&app),
+            });
+        }
+    }
+    let all = {
+        let mut st = state(&app);
+        for (k, v) in &patch {
+            st.settings.insert(k.clone(), v.clone());
+        }
+        settings::save(&st.data_dir, &st.settings);
+        Value::Object(st.settings.clone())
+    };
+    if patch.contains_key("theme") {
+        apply_theme(&app);
+    }
+    let _ = app.emit("settings:changed", all.clone());
+    if patch.contains_key("sticky") {
+        update_window_watch(&app);
+    }
+    update_menus(&app);
+    json!({ "ok": true, "settings": all })
+}
+
+#[tauri::command]
+fn shortcut_suspend(app: AppHandle) {
+    let old = state(&app).registered.take();
+    if let Some(old) = old {
+        let _ = app.global_shortcut().unregister(hotkey_of(&old).as_str());
+    }
+}
+
+#[tauri::command]
+fn shortcut_resume(app: AppHandle) -> bool {
+    let accel = settings::str_of(&state(&app).settings, "shortcut").to_string();
+    register_shortcut(&app, &accel)
+}
+
+#[tauri::command]
+fn app_info(app: AppHandle) -> Value {
+    let path = settings::file(&state(&app).data_dir);
+    json!({
+        "version": app.package_info().version.to_string(),
+        "tauri": tauri::VERSION,
+        "platform": platform(),
+        "settingsPath": path.to_string_lossy(),
+    })
+}
+
+#[tauri::command]
+fn draw_toggle(app: AppHandle) {
+    toggle_draw(&app);
+}
+
+#[tauri::command]
+fn overlay_exit(app: AppHandle) {
+    exit_draw(&app);
+}
+
+#[tauri::command]
+fn overlay_mouse_mode(app: AppHandle, on: bool) {
+    set_mouse_mode(&app, on);
+}
+
+// Survol de la barre en mode souris : elle capte les clics, le reste de l'écran les laisse passer.
+#[tauri::command]
+fn overlay_through(app: AppHandle, through: bool) {
+    let ok = {
+        let st = state(&app);
+        st.mode == Mode::Draw && st.mouse_mode
+    };
+    if let (true, Some(ov)) = (ok, overlay(&app)) {
+        let _ = ov.set_ignore_cursor_events(through);
+    }
+}
+
+#[tauri::command]
+fn overlay_count(app: AppHandle, n: u64, pinned: u64) {
+    let (changed, pinned_changed) = {
+        let mut st = state(&app);
+        let changed = (st.stroke_count > 0) != (n > 0);
+        let pinned_changed = (st.pinned_count > 0) != (pinned > 0);
+        st.stroke_count = n;
+        st.pinned_count = pinned;
+        (changed, pinned_changed)
+    };
+    if pinned_changed {
+        update_window_watch(&app);
+    }
+    if changed {
+        update_menus(&app);
+    }
+}
+
+/// La page a branché ses écouteurs : on peut lui parler.
+#[tauri::command]
+fn window_ready(app: AppHandle, window: WebviewWindow) {
+    match window.label() {
+        OVERLAY => {
+            let pending = {
+                let mut st = state(&app);
+                st.overlay_ready = true;
+                st.pending_enter.take()
+            };
+            if let Some(opts) = pending {
+                enter_draw(&app, opts);
+            }
+        }
+        SETTINGS => {
+            let section = state(&app).pending_section.take();
+            let _ = window.show();
+            let _ = window.set_focus();
+            if let Some(s) = section {
+                let _ = app.emit_to(SETTINGS, "settings:section", s);
+            }
+        }
+        _ => {}
+    }
+}
+
+// Les messages [FreeBrush] et les erreurs des pages s'affichent dans le terminal.
+#[tauri::command]
+fn log(window: WebviewWindow, level: String, message: String) {
+    let line = format!("[{}] {message}", window.label());
+    if level == "error" || level == "warn" {
+        eprintln!("{line}");
+    } else {
+        println!("{line}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Démarrage
+// ---------------------------------------------------------------------------
+const COMMANDS: [&str; 5] = ["draw", "write", "settings", "clear", "quit"];
+
+fn command_from(args: &[String]) -> Option<&'static str> {
+    args.iter()
+        .map(|a| a.to_lowercase())
+        .find_map(|a| COMMANDS.iter().copied().find(|c| *c == a))
+}
+
+fn run_command(app: &AppHandle, cmd: &str) {
+    match cmd {
+        "draw" => toggle_draw(app),
+        "write" => start_writing(app),
+        "clear" => clear_drawings(app),
+        "quit" => app.exit(0),
+        _ => open_settings(app, None),
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let start = command_from(&args);
+
+    let app = tauri::Builder::default()
+        // Une instance tourne déjà : elle reçoit la commande, et celle-ci s'arrête.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let cmd = command_from(argv.get(1..).unwrap_or(&[])).unwrap_or("settings");
+            run_command(app, cmd);
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_draw(app);
+                    }
+                })
+                .build(),
+        )
+        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                let app = window.app_handle();
+                match window.label() {
+                    OVERLAY => {
+                        {
+                            let mut st = state(app);
+                            st.mode = Mode::Off;
+                            st.mouse_mode = false;
+                            st.stroke_count = 0;
+                            st.pinned_count = 0;
+                            st.overlay_ready = false;
+                        }
+                        update_window_watch(app);
+                        update_menus(app);
+                    }
+                    // Comme Handy : l'app continue de tourner dans la barre de menus.
+                    SETTINGS => set_dock(app, false),
+                    _ => {}
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            settings_get,
+            settings_set,
+            shortcut_suspend,
+            shortcut_resume,
+            app_info,
+            draw_toggle,
+            overlay_exit,
+            overlay_mouse_mode,
+            overlay_through,
+            overlay_count,
+            sticky_track,
+            window_ready,
+            log,
+        ])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            if start == Some("quit") {
+                handle.exit(0);
+                return Ok(());
+            }
+            let data_dir = handle.path().data_dir().unwrap_or_else(|_| std::env::temp_dir());
+            let settings = settings::load(&data_dir);
+            let shortcut = settings::str_of(&settings, "shortcut").to_string();
+            app.manage(AppState(Mutex::new(Inner {
+                data_dir,
+                settings,
+                mode: Mode::Off,
+                mouse_mode: false,
+                stroke_count: 0,
+                pinned_count: 0,
+                overlay_screen: None,
+                overlay_ready: false,
+                pending_enter: None,
+                pending_section: None,
+                registered: None,
+                windows: Vec::new(),
+                watch_gen: 0,
+                watching: false,
+                pointer_gen: 0,
+                track_gen: 0,
+            })));
+            apply_theme(&handle);
+            set_dock(&handle, false);
+
+            let (rgba, w, h) = icons::tray_icon();
+            TrayIconBuilder::with_id(TRAY)
+                .icon_templated(Image::new_owned(rgba, w, h))
+                .show_menu_on_left_click(true)
+                .build(app)?;
+            update_menus(&handle);
+
+            if !register_shortcut(&handle, &shortcut) {
+                eprintln!("[FreeBrush] Raccourci {shortcut} indisponible.");
+            }
+            println!(
+                "[FreeBrush] Prêt. {} pour activer le mode dessin.",
+                pretty_shortcut(&shortcut)
+            );
+
+            ensure_overlay(&handle);
+            run_command(&handle, start.unwrap_or("settings"));
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("FreeBrush n'a pas pu démarrer");
+
+    app.run(|app, event| match event {
+        // Toutes les fenêtres fermées : on reste dans la barre de menus.
+        RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => open_settings(app, None),
+        RunEvent::Exit => {
+            let _ = app.global_shortcut().unregister_all();
+            if let Some(st) = app.try_state::<AppState>() {
+                let mut st = st.0.lock().unwrap_or_else(|e| e.into_inner());
+                st.watch_gen += 1;
+                st.track_gen += 1;
+                st.pointer_gen += 1;
+            }
+        }
+        _ => {
+            let _ = app;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn convertit_les_raccourcis_electron() {
+        assert_eq!(hotkey_of("Control+Shift+D"), "Control+Shift+D");
+        assert_eq!(hotkey_of("Option+Return"), "Alt+Enter");
+        assert_eq!(hotkey_of("Alt+num5"), "Alt+Numpad5");
+        for a in [
+            "Control+Shift+D",
+            "Alt+Enter",
+            "Alt+Numpad5",
+            "Command+Space",
+            "Control+F5",
+            "Shift+[",
+        ] {
+            assert!(a.parse::<tauri_plugin_global_shortcut::Shortcut>().is_ok(), "{a}");
+        }
+    }
+
+    #[test]
+    fn lit_la_commande() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(command_from(&args(&["--foo", "DRAW"])), Some("draw"));
+        assert_eq!(command_from(&args(&[])), None);
+    }
+
+    #[test]
+    fn affiche_le_raccourci() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(pretty_shortcut("Control+Shift+D"), "⌃⇧D");
+        } else {
+            assert_eq!(pretty_shortcut("Control+Shift+D"), "Ctrl+Maj+D");
+        }
+    }
+}

@@ -68,7 +68,7 @@ const CODE_MAP = {
   Slash: '/',
 };
 
-// On lit e.code (touche physique), comme le fait l'enregistrement global d'Electron.
+// On lit e.code (touche physique), comme le raccourci global du cœur Rust.
 function keyFromCode(code) {
   let m;
   if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
@@ -279,7 +279,6 @@ const KEYS = [
   ['mouse', 'Souris : cliquer et écrire dans les autres apps sans quitter le mode dessin', ['M']],
   ['select', 'Sélection : clic, ou glisser dans le vide', ['V']],
   ['pen', 'Stylo', ['P']],
-  ['highlighter', 'Surligneur', ['H']],
   ['shapes', 'Formes : ligne, flèches, rectangle, ellipse, triangle, losange, étoile, trait et remplissage', ['F']],
   ['line', 'Ligne', ['L']],
   ['arrow', 'Flèche', ['A']],
@@ -369,6 +368,6 @@ api.onSettings((s) => {
 Promise.all([api.getSettings(), api.getInfo()]).then(([s, info]) => {
   settings = s;
   render();
-  $('#version').textContent = `Version ${info.version} · Electron ${info.electron}`;
+  $('#version').textContent = `Version ${info.version} · Tauri ${info.tauri}`;
   $('#settings-path').textContent = info.settingsPath;
 });

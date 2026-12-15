@@ -4,6 +4,8 @@
 #   npm run build:install    compile puis installe dans /Applications
 #   npm run build:dmg        compile puis crée dist/FreeBrush-<version>-<arch>.dmg à partager
 # Options combinables : --install, --dmg, --universal (une seule app pour Mac Apple Silicon et Intel)
+#
+# Le cœur de l'app est en Rust (Tauri, dossier src-tauri) : il faut Rust sur le Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,39 +25,33 @@ ARCH="$(uname -m)"
 OUT="dist/FreeBrush-darwin-$ARCH"
 APP="$OUT/FreeBrush.app"
 
-# FreeBrush doit tourner sur macOS 12.7.8 (Monterey) : Electron 44 et plus exige macOS 13.
-# On refuse de compiler une app qui ne s'ouvrirait pas sur Monterey.
-ELECTRON_MAJOR="$(node -p "require('electron/package.json').version.split('.')[0]")"
-if [ "$ELECTRON_MAJOR" -ge 44 ]; then
-  echo "✖ Electron $ELECTRON_MAJOR exige macOS 13 : FreeBrush ne s'ouvrirait plus sur Monterey." >&2
-  echo "  Garde Electron 43 dans package.json (\"electron\": \"~43.9.1\") puis relance npm install." >&2
+# Rust : rustup l'installe dans ~/.cargo, que le shell n'a pas toujours dans son PATH.
+[ -d "$HOME/.cargo/bin" ] && export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "✖ Rust est introuvable : FreeBrush se compile désormais avec Rust (Tauri)." >&2
+  echo "  Installe-le une fois avec :" >&2
+  echo "    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y" >&2
+  echo "  puis relance cette commande dans un nouveau terminal." >&2
   exit 1
 fi
+[ -d node_modules/@tauri-apps/cli ] || npm install --no-audit --no-fund
 
-echo "✦ Icône"
-npx electron scripts/make-icon.js >/dev/null
-ICONSET="build/FreeBrush.iconset"
-rm -rf "$ICONSET" && mkdir -p "$ICONSET"
-for s in 16 32 128 256 512; do
-  sips -z $s $s build/icon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  d=$((s * 2))
-  sips -z $d $d build/icon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o build/icon.icns
+TARGET_ARGS=()
+BUNDLE_DIR="src-tauri/target/release/bundle/macos"
+if [ "$UNIVERSAL" = 1 ]; then
+  if command -v rustup >/dev/null 2>&1; then
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin >/dev/null
+  fi
+  TARGET_ARGS=(--target universal-apple-darwin)
+  BUNDLE_DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos"
+fi
 
-echo "✦ Packaging ($ARCH)"
-npx electron-packager . FreeBrush \
-  --platform=darwin \
-  --arch="$ARCH" \
-  --icon=build/icon.icns \
-  --out=dist \
-  --overwrite \
-  --app-bundle-id=com.freebrush.app \
-  --app-category-type=public.app-category.productivity \
-  --app-copyright="FreeBrush" \
-  --ignore='^/(dist|build|scripts|bin|node_modules)(/|$)' \
-  --ignore='^/(README\.md|\.gitignore)$' \
-  >/dev/null
+echo "✦ Compilation ($ARCH)"
+# (forme compatible avec le bash 3.2 de macOS quand le tableau est vide)
+npx tauri build --bundles app ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} --ci
+
+rm -rf "$OUT" && mkdir -p "$OUT"
+ditto --norsrc --noextattr "$BUNDLE_DIR/FreeBrush.app" "$APP"
 
 # Révision du code compilé : `freebrush update` s'en sert pour savoir si l'app est à jour.
 REV="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
