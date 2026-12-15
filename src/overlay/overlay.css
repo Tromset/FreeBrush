@@ -34,7 +34,7 @@ canvas {
   touch-action: none;
 }
 
-/* Liseré rose qui signale que le mode dessin est actif. */
+/* Liseré bleu qui signale que le mode dessin est actif. */
 #frame {
   position: fixed;
   inset: 0;
@@ -56,7 +56,7 @@ body.drawing #frame {
   top: 0;
   pointer-events: none;
   border-radius: 50%;
-  border: 1.5px solid var(--cursor-color, #da5893);
+  border: 1.5px solid var(--cursor-color, #2563eb);
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.85),
     inset 0 0 0 1px rgba(255, 255, 255, 0.6);
@@ -954,4 +954,116 @@ body.drawing.mouse-tool #frame {
   font-size: var(--text-tag);
   line-height: 14px;
   color: var(--s-faint);
+}
+
+/* ---------------- Signet Formes ---------------- */
+.shapepick {
+  position: relative;
+  display: flex;
+}
+/* Le bouton montre la forme active ; le petit coin rappelle qu'il ouvre un panneau. */
+.sbtn {
+  position: relative;
+}
+.sbtn .smark {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-bottom: 5px solid currentColor;
+  opacity: 0.55;
+}
+.sbtn.open {
+  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  color: var(--color-logo-stroke);
+}
+.spop {
+  --w: 336px;
+  gap: 10px;
+}
+.sp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sp-title {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+#sp-preview {
+  position: static;
+  width: 112px;
+  height: 64px;
+  border-radius: 8px;
+  background:
+    linear-gradient(var(--s-hair), var(--s-hair)),
+    var(--color-background);
+  box-shadow: inset 0 0 0 1px var(--s-border);
+}
+.sp-kinds {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--s-hair);
+}
+.sp-kinds .tbtn {
+  width: 100%;
+}
+.sp-kinds .tbtn.active {
+  background: var(--color-background);
+  color: var(--color-text);
+  box-shadow: 0 0 0 1px var(--s-border);
+}
+.spop .cp-label {
+  width: 92px;
+}
+.spop .cp-row.off {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.spop .cp-note kbd {
+  font-family: var(--font-ui);
+}
+
+/* ---------------- Mode sticky (case à cocher en forme d'éclaboussure) ---------------- */
+.stickybtn {
+  position: relative;
+}
+.stickybtn .scheck {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid var(--s-faint);
+  background: var(--s-surface);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+.stickybtn.on {
+  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  color: var(--color-logo-stroke);
+}
+.stickybtn.on .scheck {
+  border-color: var(--color-background-ui);
+  background: var(--color-background-ui);
+}
+/* Coche dessinée en CSS (la CSP de l'overlay refuse les images data:). */
+.stickybtn.on .scheck::after {
+  content: '';
+  position: absolute;
+  left: 2.6px;
+  top: 0.6px;
+  width: 2.6px;
+  height: 5px;
+  border: solid #fff;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }

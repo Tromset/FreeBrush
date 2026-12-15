@@ -24,5 +24,8 @@ contextBridge.exposeInMainWorld('freebrush', {
   setMouseMode: (on) => ipcRenderer.send('overlay:mouse-mode', !!on),
   setPointerThrough: (through) => ipcRenderer.send('overlay:through', !!through),
   onResume: (cb) => ipcRenderer.on('overlay:resume', () => cb()),
-  reportCount: (n) => ipcRenderer.send('overlay:count', n),
+  reportCount: (n, pinned = 0) => ipcRenderer.send('overlay:count', n, pinned),
+  // Mode sticky : fenêtres visibles, et source de capture d'une fenêtre (suivi du défilement).
+  onWindows: (cb) => ipcRenderer.on('overlay:windows', (_e, list) => cb(list)),
+  stickySource: (wid) => ipcRenderer.invoke('sticky:source', wid),
 });

@@ -1,16 +1,16 @@
-/* Jetons de couleur repris de Handy (src/styles/theme.css), mêmes valeurs. */
+/* Jetons de couleur : la structure de Handy, passée au bleu (bleu ciel / marine). */
 :root {
   --color-text: #0f0f0f;
   --color-background: #fbfbfb;
-  --color-logo-primary: #faa2ca;
-  --color-logo-stroke: #382731;
+  --color-logo-primary: #8db9ff;
+  --color-logo-stroke: #1c2a48;
   --color-warning: #d97706;
   --color-error: #dc2626;
   --color-moss: #2f7d5b;
-  --color-plum: #382731;
-  --color-wordmark-stroke: #382731;
+  --color-plum: #1c2a48;
+  --color-wordmark-stroke: #1c2a48;
 
-  --color-background-ui: #da5893;
+  --color-background-ui: #2563eb;
   --color-mid-gray: #808080;
   --color-ink-2: color-mix(in srgb, var(--color-text) 60%, transparent);
   --color-ink-3: var(--color-mid-gray);
@@ -43,7 +43,7 @@
   :root {
     --color-text: #fbfbfb;
     --color-background: #2c2b29;
-    --color-logo-primary: #f28cbb;
+    --color-logo-primary: #6ea4ff;
     --color-warning: #fbbf24;
     --color-error: #f87171;
     --color-moss: #86c9a4;

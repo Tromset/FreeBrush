@@ -23,12 +23,36 @@ const TOOLS = [
   { id: 'select', label: 'Sélection', key: 'V' },
   { id: 'pen', label: 'Stylo', key: 'P' },
   { id: 'highlighter', label: 'Surligneur', key: 'H' },
-  { id: 'arrow', label: 'Flèche', key: 'A' },
-  { id: 'rect', label: 'Rectangle', key: 'R' },
-  { id: 'ellipse', label: 'Ellipse', key: 'O' },
   { id: 'text', label: 'Texte', key: 'T' },
   { id: 'eraser', label: 'Gomme', key: 'E' },
 ];
+
+// Signet Formes : toutes les formes derrière un seul bouton (F). Les lignes sont des
+// flèches sans pointe ou à deux pointes ; les autres formes tiennent dans un cadre.
+const SHAPES = [
+  { id: 'line', tool: 'arrow', heads: 'none', label: 'Ligne', key: 'L' },
+  { id: 'arrow', tool: 'arrow', heads: 'end', label: 'Flèche', key: 'A' },
+  { id: 'arrow2', tool: 'arrow', heads: 'both', label: 'Double flèche' },
+  { id: 'rect', tool: 'rect', label: 'Rectangle', key: 'R' },
+  { id: 'ellipse', tool: 'ellipse', label: 'Ellipse', key: 'O' },
+  { id: 'triangle', tool: 'triangle', label: 'Triangle' },
+  { id: 'diamond', tool: 'diamond', label: 'Losange' },
+  { id: 'star', tool: 'star', label: 'Étoile' },
+];
+const SHAPE_BY_ID = Object.fromEntries(SHAPES.map((k) => [k.id, k]));
+const SHAPE_TOOLS = new Set(SHAPES.map((k) => k.tool));
+const isShapeTool = (t) => SHAPE_TOOLS.has(t);
+const SHAPE_DASHES = [
+  { id: 'solid', label: 'Plein' },
+  { id: 'dash', label: 'Tirets' },
+  { id: 'dot', label: 'Pointillés' },
+];
+const SHAPE_FILLS = [
+  { id: 'none', label: 'Aucun' },
+  { id: 'soft', label: 'Léger' },
+  { id: 'solid', label: 'Plein' },
+];
+const SHAPE_SIZES = [2, 3, 6, 9, 12, 18];
 const MOD = isMac ? '⌘' : 'Ctrl+';
 
 // Style du texte. Chaque champ correspond à un réglage `text…` enregistré.
@@ -55,6 +79,7 @@ let state = {
   color: palette[0],
   opacity: 1,
   size: 6,
+  shape: { kind: 'arrow', dash: 'solid', fill: 'none', round: false },
   text: { font: 'system', size: 32, bold: false, italic: false, underline: false, align: 'left', bg: 'none' },
 };
 let settings = {};
@@ -153,6 +178,7 @@ function drawFlattened(ctx, s) {
   const T = ctx.getTransform();
   // Pas de cache ici : la flèche en cours de tracé change à chaque mouvement.
   let pts = [s.from, s.to];
+  if (isBox(s)) pts = (s.outline || outlineOf(s)).pts;
   if (s.tool === 'text') {
     const r = textBox(s);
     const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
@@ -183,8 +209,42 @@ function drawFlattened(ctx, s) {
   ctx.restore();
 }
 
+// Formes : tirets ou pointillés, proportionnés à l'épaisseur.
+function dashOf(s) {
+  const w = lineWidthOf(s);
+  if (s.dash === 'dash') return [Math.max(8, w * 3), Math.max(6, w * 2.2)];
+  if (s.dash === 'dot') return [0.01, Math.max(5, w * 2.2)];
+  return [];
+}
+const hasFill = (s) => isBox(s) && (s.fill === 'soft' || s.fill === 'solid');
+
+// Pointe de flèche posée en b, dans la direction ang.
+function arrowHead(ctx, b, ang, head) {
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y);
+  ctx.lineTo(b.x - head * Math.cos(ang - 0.45), b.y - head * Math.sin(ang - 0.45));
+  ctx.lineTo(b.x - head * Math.cos(ang + 0.45), b.y - head * Math.sin(ang + 0.45));
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+// Remplit (léger ou plein) puis trace le chemin courant.
+function fillAndStroke(ctx, s) {
+  if (hasFill(s)) {
+    ctx.save();
+    ctx.setLineDash([]);
+    if (s.fill === 'soft') ctx.globalAlpha *= 0.22;
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.stroke();
+}
+
 function drawStroke(ctx, s) {
-  if (opacityOf(s) < 1 && (s.tool === 'text' || s.tool === 'arrow')) return drawFlattened(ctx, s);
+  const heads = s.heads || 'end';
+  const layered = s.tool === 'text' || (s.tool === 'arrow' && heads !== 'none') || hasFill(s);
+  if (opacityOf(s) < 1 && layered) return drawFlattened(ctx, s);
   if (s.tool === 'text') return drawText(ctx, s);
   ctx.save();
   ctx.lineCap = 'round';
@@ -200,24 +260,23 @@ function drawStroke(ctx, s) {
       drawSmoothPath(ctx, s.points);
       break;
     case 'arrow': {
+      // Ligne (sans pointe), flèche, ou double flèche.
       const { from: a, to: b } = s;
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const head = Math.min(Math.max(14, s.size * 3.2), len * 0.6);
-      const sx = b.x - Math.cos(ang) * head * 0.7;
-      const sy = b.y - Math.sin(ang) * head * 0.7;
+      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2), len * (heads === 'both' ? 0.4 : 0.6));
+      const back = head * 0.7;
+      const start = heads === 'both' ? { x: a.x + Math.cos(ang) * back, y: a.y + Math.sin(ang) * back } : a;
+      ctx.setLineDash(dashOf(s));
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(sx, sy);
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(b.x - Math.cos(ang) * back, b.y - Math.sin(ang) * back);
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(b.x, b.y);
-      ctx.lineTo(b.x - head * Math.cos(ang - 0.45), b.y - head * Math.sin(ang - 0.45));
-      ctx.lineTo(b.x - head * Math.cos(ang + 0.45), b.y - head * Math.sin(ang + 0.45));
-      ctx.closePath();
+      ctx.setLineDash([]);
+      if (heads === 'none') break;
       ctx.lineWidth = Math.min(s.size, 4);
-      ctx.fill();
-      ctx.stroke();
+      arrowHead(ctx, b, ang, head);
+      if (heads === 'both') arrowHead(ctx, a, ang + Math.PI, head);
       break;
     }
     case 'rect': {
@@ -225,16 +284,30 @@ function drawStroke(ctx, s) {
       const r = rectOf(s.from, s.to);
       ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
       ctx.rotate(s.angle || 0);
+      ctx.setLineDash(dashOf(s));
       ctx.beginPath();
-      ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
-      ctx.stroke();
+      if (s.round) ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, Math.min(r.w / 2, r.h / 2, Math.max(8, Math.min(r.w, r.h) * 0.18)));
+      else ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
+      fillAndStroke(ctx, s);
       break;
     }
     case 'ellipse': {
       const r = rectOf(s.from, s.to);
+      ctx.setLineDash(dashOf(s));
       ctx.beginPath();
       ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, s.angle || 0, 0, Math.PI * 2);
-      ctx.stroke();
+      fillAndStroke(ctx, s);
+      break;
+    }
+    case 'triangle':
+    case 'diamond':
+    case 'star': {
+      const { pts } = s.outline || outlineOf(s);
+      ctx.setLineDash(dashOf(s));
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      fillAndStroke(ctx, s);
       break;
     }
   }
@@ -338,7 +411,24 @@ function textAt(p) {
 
 function redraw() {
   bctx.clearRect(0, 0, W, H);
-  for (const s of strokes) drawStroke(bctx, s);
+  // Les dessins accrochés passent par un calque par fenêtre, découpé à sa partie visible.
+  let run = [];
+  let runWid = null;
+  const flush = () => {
+    if (run.length) drawPinnedRun(runWid, run);
+    run = [];
+  };
+  for (const s of strokes) {
+    if (!s.pin) {
+      flush();
+      drawStroke(bctx, s);
+    } else if (shown(s)) {
+      if (s.pin.wid !== runWid) flush();
+      runWid = s.pin.wid;
+      run.push(s);
+    }
+  }
+  flush();
 }
 
 function renderLive() {
@@ -362,7 +452,8 @@ function commit() {
   syncFromSelection();
   redraw();
   renderLive();
-  api.reportCount(strokes.length);
+  api.reportCount(strokes.length, strokes.filter((s) => s.pin).length);
+  if (stickyTimer || strokes.some((s) => s.pin)) stickyChanged();
   updateBar();
 }
 
@@ -433,22 +524,73 @@ function rotatePoint(p, a, c) {
   return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
 }
 
+// Sommets d'une forme à cadre, avant rotation (l'étoile remplit tout son cadre).
+function polyOf(tool, r) {
+  const cx = r.x + r.w / 2;
+  const cy = r.y + r.h / 2;
+  switch (tool) {
+    case 'triangle':
+      return [
+        { x: cx, y: r.y },
+        { x: r.x + r.w, y: r.y + r.h },
+        { x: r.x, y: r.y + r.h },
+      ];
+    case 'diamond':
+      return [
+        { x: cx, y: r.y },
+        { x: r.x + r.w, y: cy },
+        { x: cx, y: r.y + r.h },
+        { x: r.x, y: cy },
+      ];
+    case 'star': {
+      const pts = [];
+      const top = 1;
+      const bottom = Math.sin((54 * Math.PI) / 180);
+      const side = Math.cos((18 * Math.PI) / 180);
+      for (let i = 0; i < 10; i++) {
+        const t = -Math.PI / 2 + (i * Math.PI) / 5;
+        const k = i % 2 ? 0.45 : 1;
+        pts.push({
+          x: cx + ((Math.cos(t) * k) / side) * (r.w / 2),
+          y: r.y + ((Math.sin(t) * k + top) / (top + bottom)) * r.h,
+        });
+      }
+      return pts;
+    }
+    default:
+      return [
+        { x: r.x, y: r.y },
+        { x: r.x + r.w, y: r.y },
+        { x: r.x + r.w, y: r.y + r.h },
+        { x: r.x, y: r.y + r.h },
+      ];
+  }
+}
+
+function inPolygon(p, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i];
+    const b = pts[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
 function outlineOf(s) {
   switch (s.tool) {
     case 'arrow':
       return { pts: [s.from, s.to], closed: false };
     case 'rect':
+    case 'triangle':
+    case 'diamond':
+    case 'star':
     case 'ellipse': {
       const r = rectOf(s.from, s.to);
       const c = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
       let pts;
-      if (s.tool === 'rect') {
-        pts = [
-          { x: r.x, y: r.y },
-          { x: r.x + r.w, y: r.y },
-          { x: r.x + r.w, y: r.y + r.h },
-          { x: r.x, y: r.y + r.h },
-        ];
+      if (s.tool !== 'ellipse') {
+        pts = polyOf(s.tool, r);
       } else {
         pts = [];
         for (let i = 0; i < 48; i++) {
@@ -464,8 +606,10 @@ function outlineOf(s) {
 }
 
 function hits(s, p, radius) {
+  if (!shown(s)) return false;
   if (s.tool === 'text') return inTextBox(s, p, radius);
   const { pts, closed } = s.outline;
+  if (hasFill(s) && inPolygon(p, pts)) return true;
   const reach = radius + lineWidthOf(s) / 2;
   if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= reach;
   const n = closed ? pts.length : pts.length - 1;
@@ -512,7 +656,7 @@ function constrain(a, b, shift, tool) {
 //   · depuis n'importe quel outil : ⇧ + glisser trace un rectangle de sélection,
 //     ⇧ + clic ajoute ou retire un élément.
 // ---------------------------------------------------------------------------
-const ACCENT = '#da5893';
+const ACCENT = '#2563eb';
 const HANDLE = 9; // côté d'une poignée (px)
 const GRAB = 9; // tolérance autour d'une poignée
 const ROT_GAP = 26; // distance entre le cadre et la poignée de rotation
@@ -524,7 +668,8 @@ const HANDLE_DIRS = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: -3, n: -2, ne: -1 }; /
 const ORIGIN = { x: 0, y: 0 };
 
 const isPath = (s) => s.tool === 'pen' || s.tool === 'highlighter';
-const isBox = (s) => s.tool === 'rect' || s.tool === 'ellipse';
+const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star']);
+const isBox = (s) => BOX_TOOLS.has(s.tool);
 const selItems = () => strokes.filter((s) => selected.has(s.id));
 const selHasText = () => strokes.some((s) => s.tool === 'text' && selected.has(s.id));
 // Une flèche seule se règle par ses deux extrémités plutôt que par un cadre.
@@ -702,10 +847,11 @@ function itemAt(p) {
   let best = null;
   let area = Infinity;
   for (const s of strokes) {
-    if (!isBox(s)) continue;
+    if (!isBox(s) || !shown(s)) continue;
     const r = rectOf(s.from, s.to);
     const q = rotatePoint(p, -(s.angle || 0), { x: r.x + r.w / 2, y: r.y + r.h / 2 });
     let inside = q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h;
+    if (inside && s.tool !== 'rect' && s.tool !== 'ellipse') inside = inPolygon(p, s.outline.pts);
     if (inside && s.tool === 'ellipse') {
       const rx = r.w / 2;
       const ry = r.h / 2;
@@ -750,6 +896,7 @@ function segHitsRect(a, b, r) {
 // Un élément est pris dès que le rectangle touche son tracé (un rectangle tracé à
 // l'intérieur d'une grande forme vide ne la prend pas ; un texte, si).
 function inMarquee(s, r) {
+  if (!shown(s)) return false;
   const pad = s.tool === 'text' ? 0 : lineWidthOf(s) / 2;
   const R = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
   const b = bboxOf(s);
@@ -909,7 +1056,7 @@ function duplicateSelection() {
 function selectAll() {
   commitEditor();
   if (!strokes.length) return;
-  setSelection(strokes.map((s) => s.id));
+  setSelection(strokes.filter(shown).map((s) => s.id));
   updateHover();
 }
 
@@ -1160,7 +1307,7 @@ function drawSelection(ctx) {
   if (gesture && gesture.type === 'marquee') {
     const r = rectOf(gesture.start, gesture.end);
     ctx.save();
-    ctx.fillStyle = 'rgba(218, 88, 147, 0.08)';
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.08)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = ACCENT;
@@ -1294,6 +1441,7 @@ live.addEventListener('pointerdown', (e) => {
   mods = { shift: e.shiftKey, alt: e.altKey };
   closeFontPop();
   closeColorPop();
+  closeShapePop();
   if (edit) {
     // Un clic hors de l'éditeur valide le texte en cours.
     commitEditor();
@@ -1331,6 +1479,7 @@ live.addEventListener('pointerdown', (e) => {
     color: state.color,
     ...(state.opacity < 1 && { opacity: state.opacity }),
     size: state.size,
+    ...(isShapeTool(state.tool) && shapeProps(state.tool)),
     points: [p],
     from: p,
     to: p,
@@ -1416,6 +1565,7 @@ function endGesture() {
     if (!isShape && s.points.every((q) => Math.hypot(q.x - o.x, q.y - o.y) < 3)) return;
   }
   s.outline = outlineOf(s);
+  pinNew(s);
   snapshot();
   strokes.push(s);
   commit();
@@ -1508,7 +1658,11 @@ function buildBar() {
     const b = button('tbtn', ICONS[t.id], `${t.label} (${t.key})`, () => setState({ tool: t.id }));
     b.dataset.tool = t.id;
     tools.append(b);
+    // Le signet Formes prend la place des anciens boutons flèche, rectangle et ellipse.
+    if (t.id === 'highlighter') tools.append($('#shapepick'));
   }
+  buildShapePop();
+  buildSticky();
 
 
   const sizes = $('#sizes');
@@ -1659,6 +1813,8 @@ function pickSize(sz) {
 
 function updateBar() {
   for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === state.tool);
+  updateShapeButton();
+  updateStickyButton();
   for (const b of document.querySelectorAll('[data-color]')) b.classList.toggle('active', COLORS.same(b.dataset.color, state.color));
   updatePaletteButton();
   if (!colorPop.hidden) renderColorPop();
@@ -1707,8 +1863,13 @@ function setState(patch, { persist = true } = {}) {
       color: state.color,
       opacity: state.opacity,
       size: state.size,
+      shapeKind: state.shape.kind,
+      shapeDash: state.shape.dash,
+      shapeFill: state.shape.fill,
+      shapeRound: state.shape.round,
     });
   }
+  if (!shapePop.hidden) renderShapePop();
 }
 
 // ---------------------------------------------------------------------------
@@ -1825,6 +1986,8 @@ function commitEditor() {
   if (state.opacity < 1) s.opacity = state.opacity;
   if (e.angle) s.angle = e.angle;
   const o = e.orig;
+  if (o && o.pin) s.pin = o.pin;
+  else if (!o) pinNew(s);
   const unchanged =
     o &&
     o.text === s.text &&
@@ -2100,6 +2263,7 @@ bar.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   closeFontPop();
   closeColorPop();
+  closeShapePop();
   const c = barCenter();
   barMove = { id: e.pointerId, dx: e.clientX - c.x, dy: e.clientY - c.y, moved: false };
   bar.setPointerCapture(e.pointerId);
@@ -2176,7 +2340,7 @@ const WHEEL = 168; // diamètre de la roue (px)
 
 // hsv : position sur la roue. Gardée à part pour que le noir ou un gris ne fassent pas
 // perdre la teinte choisie. base : couleur d'où partent les harmonies.
-const picker = { hsv: { h: 330, s: 0.6, v: 0.85 }, color: null, kind: 'complement', base: null, pick: null, before: null };
+const picker = { hsv: { h: 220, s: 0.84, v: 0.92 }, color: null, kind: 'complement', base: null, pick: null, before: null };
 
 function drawWheel() {
   const dpr = window.devicePixelRatio || 1;
@@ -2313,6 +2477,7 @@ function placeColorPop() {
 
 function openColorPop() {
   closeFontPop();
+  closeShapePop();
   picker.before = state.color;
   picker.beforeOpacity = state.opacity;
   picker.color = null;
@@ -2449,7 +2614,520 @@ function cssToHex(css) {
 
 document.addEventListener('pointerdown', (e) => {
   if (!colorPop.hidden && !e.target.closest('.colorpick') && !e.target.closest('#bar')) closeColorPop();
+  if (!shapePop.hidden && !e.target.closest('.shapepick') && !e.target.closest('#bar')) closeShapePop();
 });
+
+// ---------------------------------------------------------------------------
+// Signet Formes (bouton de la barre, touche F) : ligne, flèche, double flèche, rectangle,
+// ellipse, triangle, losange, étoile ; trait plein, tirets ou pointillés ; remplissage ;
+// coins arrondis ; épaisseur. Avec une sélection, tout s'applique aux formes choisies.
+// ---------------------------------------------------------------------------
+const shapeBtn = $('#shape-btn');
+const shapePop = $('#shape-pop');
+const spPreview = $('#sp-preview');
+
+const shapeOf = (kind) => SHAPE_BY_ID[kind] || SHAPE_BY_ID.arrow;
+// Forme active : celle de l'outil choisi (A, R, O… gardent leur forme exacte).
+function activeShape() {
+  const k = shapeOf(state.shape.kind);
+  return isShapeTool(state.tool) && k.tool !== state.tool ? SHAPES.find((x) => x.tool === state.tool) : k;
+}
+
+// Style posé sur une nouvelle forme (seulement ce qui diffère du style par défaut).
+function shapeProps(tool) {
+  const k = activeShape();
+  const st = state.shape;
+  return {
+    ...(st.dash !== 'solid' && { dash: st.dash }),
+    ...(tool === 'arrow' && k.heads && k.heads !== 'end' && { heads: k.heads }),
+    ...(BOX_TOOLS.has(tool) && st.fill !== 'none' && { fill: st.fill }),
+    ...(tool === 'rect' && st.round && { round: true }),
+  };
+}
+
+const isShapeItem = (s) => s.tool === 'arrow' || isBox(s);
+
+// Applique une forme ou un style à un élément existant (une ligne reste une ligne,
+// une forme à cadre reste une forme à cadre).
+function restyled(s, patch) {
+  if (!isShapeItem(s)) return s;
+  const n = { ...s };
+  const set = (key, value, keep) => {
+    if (keep) n[key] = value;
+    else delete n[key];
+  };
+  if ('kind' in patch) {
+    const k = shapeOf(patch.kind);
+    if (k.tool === 'arrow' && s.tool === 'arrow') set('heads', k.heads, k.heads !== 'end');
+    else if (k.tool !== 'arrow' && isBox(s)) n.tool = k.tool;
+  }
+  if ('dash' in patch) set('dash', patch.dash, patch.dash !== 'solid');
+  if ('fill' in patch && isBox(n)) set('fill', patch.fill, patch.fill !== 'none');
+  if ('round' in patch && n.tool === 'rect') set('round', true, !!patch.round);
+  if (n.tool !== 'rect') delete n.round;
+  const same = ['tool', 'heads', 'dash', 'fill', 'round'].every((key) => n[key] === s[key]);
+  if (same) return s;
+  n.outline = outlineOf(n);
+  return n;
+}
+
+function setShape(patch) {
+  state.shape = { ...state.shape, ...patch };
+  const items = selItems().filter(isShapeItem);
+  if (items.length) applyToSelection((s) => restyled(s, patch));
+  if ('kind' in patch && !items.length) {
+    setState({ tool: shapeOf(patch.kind).tool });
+  } else {
+    setState({}, { persist: true });
+  }
+  renderShapePop();
+}
+
+// Raccourcis A, L, R, O et cases du signet.
+function pickShape(kind) {
+  setShape({ kind });
+  const k = shapeOf(kind);
+  toast(`${k.label}${k.key ? ` <kbd>${k.key}</kbd>` : ''}`);
+}
+
+function updateShapeButton() {
+  const on = isShapeTool(state.tool);
+  const k = on ? activeShape() : shapeOf(state.shape.kind);
+  shapeBtn.innerHTML = `${ICONS[k.id]}<span class="smark"></span>`;
+  shapeBtn.classList.toggle('active', on);
+  shapeBtn.classList.toggle('open', !shapePop.hidden);
+}
+
+function segButtons(el, list, current, onPick) {
+  el.replaceChildren(
+    ...list.map((o) => {
+      const b = button('cp-segbtn', o.html || o.label, o.title || o.label, () => onPick(o.id));
+      b.classList.toggle('active', o.id === current);
+      return b;
+    })
+  );
+}
+
+function renderShapePop() {
+  const k = activeShape();
+  const st = state.shape;
+  for (const b of $('#sp-kinds').children) b.classList.toggle('active', b.dataset.kind === k.id);
+  segButtons($('#sp-dash'), SHAPE_DASHES, st.dash, (dash) => setShape({ dash }));
+  segButtons($('#sp-fill'), SHAPE_FILLS, st.fill, (fill) => setShape({ fill }));
+  segButtons(
+    $('#sp-round'),
+    [
+      { id: false, label: 'Droits' },
+      { id: true, label: 'Arrondis' },
+    ],
+    !!st.round,
+    (round) => setShape({ round })
+  );
+  segButtons(
+    $('#sp-size'),
+    SHAPE_SIZES.map((n) => ({ id: n, label: `${n}`, title: `${n} px` })),
+    state.size,
+    pickSize
+  );
+  $('#sp-fill-row').classList.toggle('off', k.tool === 'arrow');
+  $('#sp-round-row').classList.toggle('off', k.tool !== 'rect');
+  drawShapePreview(k);
+}
+
+// Aperçu : la forme active, à la couleur, l'opacité et l'épaisseur actuelles.
+function drawShapePreview(k) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = 112;
+  const h = 64;
+  if (spPreview.width !== w * dpr) {
+    spPreview.width = w * dpr;
+    spPreview.height = h * dpr;
+  }
+  const ctx = spPreview.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, spPreview.width, spPreview.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const size = Math.min(state.size, 9);
+  const m = 10 + size;
+  const s = {
+    tool: k.tool,
+    color: state.color,
+    ...(state.opacity < 1 && { opacity: state.opacity }),
+    size,
+    from: k.tool === 'arrow' ? { x: m, y: h - m } : { x: w / 2 - (h - 2 * m) * 0.8, y: m },
+    to: k.tool === 'arrow' ? { x: w - m, y: m } : { x: w / 2 + (h - 2 * m) * 0.8, y: h - m },
+  };
+  Object.assign(s, shapeProps(k.tool));
+  if (k.tool === 'arrow') {
+    if (k.heads !== 'end') s.heads = k.heads;
+    else delete s.heads;
+  }
+  s.outline = outlineOf(s);
+  drawStroke(ctx, s);
+}
+
+function placePop(el) {
+  el.style.setProperty('--dx', '0px');
+  const r = el.getBoundingClientRect();
+  const dx = Math.max(8 - r.left, Math.min(0, window.innerWidth - 8 - r.right));
+  el.style.setProperty('--dx', `${dx}px`);
+}
+
+function openShapePop() {
+  closeFontPop();
+  closeColorPop();
+  shapePop.hidden = false;
+  renderShapePop();
+  placePop(shapePop);
+  updateShapeButton();
+}
+
+function closeShapePop() {
+  if (shapePop.hidden) return;
+  shapePop.hidden = true;
+  updateShapeButton();
+}
+
+function toggleShapePop() {
+  if (shapePop.hidden) openShapePop();
+  else closeShapePop();
+}
+
+function buildShapePop() {
+  shapeBtn.addEventListener('click', () => {
+    // Premier clic : on reprend la dernière forme ; le panneau s'ouvre ou se ferme.
+    if (!isShapeTool(state.tool) && !selected.size) setState({ tool: shapeOf(state.shape.kind).tool });
+    toggleShapePop();
+  });
+  const kinds = $('#sp-kinds');
+  for (const k of SHAPES) {
+    const b = button('tbtn', ICONS[k.id], `${k.label}${k.key ? ` (${k.key})` : ''}`, () => setShape({ kind: k.id }));
+    b.dataset.kind = k.id;
+    kinds.append(b);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mode sticky (bouton éclaboussure, touche S) : chaque nouveau dessin s'accroche à la
+// fenêtre qui est dessous, à l'endroit précis de sa page.
+//   · le process principal envoie la liste des fenêtres visibles (de l'avant vers
+//     l'arrière) : un dessin suit sa fenêtre quand elle bouge, disparaît quand elle est
+//     cachée, réduite ou sur un autre bureau, et passe sous les fenêtres placées devant ;
+//   · le titre de la fenêtre (l'onglet actif d'un navigateur) est retenu : changer
+//     d'onglet ou de vidéo cache le dessin, revenir le fait réapparaître ;
+//   · la fenêtre au premier plan qui porte des dessins est filmée en continu : son
+//     défilement est mesuré image par image (scroll-match.js) et les dessins suivent.
+// Les dessins accrochés sont stockés à leur place actuelle à l'écran : on les décale
+// quand la fenêtre bouge ou défile, ce qui garde la sélection, la gomme, l'annulation…
+// ---------------------------------------------------------------------------
+const stickyBtn = $('#sticky-btn');
+let windows = []; // [{ id, x, y, w, h, app, title }] en coordonnées de l'overlay
+let winById = new Map();
+const pinAt = new Map(); // fenêtre → position où ses dessins ont été décalés pour la dernière fois
+const scrollDue = new Map(); // fenêtre → { dy, title } défilement pas encore appliqué
+let stickyTimer = null;
+let permissionHinted = false;
+
+// « (3) Titre - YouTube » → « Titre - YouTube » (les notifications ne changent pas la page).
+const normTitle = (t) => String(t || '').replace(/^\(\d+\+?\)\s*/, '').trim();
+
+function titleMatches(pin, win) {
+  return !pin.title || !win.title || normTitle(win.title) === pin.title;
+}
+
+// Un dessin accroché ne se voit (et ne s'attrape) que si sa fenêtre et sa page sont là.
+function shown(s) {
+  if (!s.pin) return true;
+  const win = winById.get(s.pin.wid);
+  return !!win && titleMatches(s.pin, win);
+}
+
+function windowAt(p) {
+  return windows.find((w) => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h) || null;
+}
+
+// Accroche un nouvel élément à la fenêtre sous son centre (rien sous lui : il reste libre).
+function pinNew(s) {
+  if (!settings.sticky || !windows.length) return;
+  syncPins();
+  const b = bboxOf(s);
+  const win = windowAt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+  if (!win) return;
+  s.pin = { wid: win.id, title: normTitle(win.title), app: win.app };
+  if (!pinAt.has(win.id)) pinAt.set(win.id, { x: win.x, y: win.y });
+  if (!pinnedBefore) {
+    pinnedBefore = true;
+    toast(`Accroché à <kbd>${escapeHtml(win.app || 'la fenêtre')}</kbd>`, 1600);
+  }
+}
+let pinnedBefore = false;
+const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// Calque d'une fenêtre : ses dessins, moins ce que cachent les fenêtres placées devant.
+const pinLayer = document.createElement('canvas');
+const pctx = pinLayer.getContext('2d');
+function drawPinnedRun(wid, run) {
+  const win = winById.get(wid);
+  if (!win) return;
+  if (pinLayer.width !== base.width || pinLayer.height !== base.height) {
+    pinLayer.width = base.width;
+    pinLayer.height = base.height;
+  }
+  const T = bctx.getTransform();
+  pctx.setTransform(1, 0, 0, 1, 0, 0);
+  pctx.clearRect(0, 0, pinLayer.width, pinLayer.height);
+  pctx.setTransform(T);
+  for (const s of run) drawStroke(pctx, s);
+  // Hors de la fenêtre : rien. Puis les fenêtres de devant découpent le calque.
+  pctx.save();
+  pctx.globalCompositeOperation = 'destination-in';
+  pctx.fillStyle = '#000';
+  pctx.fillRect(win.x, win.y, win.w, win.h);
+  pctx.restore();
+  for (const o of windows) {
+    if (o.id === wid) break;
+    pctx.clearRect(o.x, o.y, o.w, o.h);
+  }
+  bctx.save();
+  bctx.setTransform(1, 0, 0, 1, 0, 0);
+  bctx.drawImage(pinLayer, 0, 0);
+  bctx.restore();
+}
+
+// Décale les dessins accrochés qui répondent à match, jusque dans l'historique
+// (annuler ramène un dessin au bon endroit de la page, pas à l'ancien endroit de l'écran).
+function shiftPinned(match, dx, dy) {
+  if (!dx && !dy) return false;
+  const memo = new Map();
+  const map = (s) => {
+    if (!s.pin || !match(s.pin)) return s;
+    let n = memo.get(s);
+    if (!n) memo.set(s, (n = translated(s, dx, dy)));
+    return n;
+  };
+  const mapList = (list) => {
+    let changed = false;
+    const out = list.map((s) => {
+      const n = map(s);
+      if (n !== s) changed = true;
+      return n;
+    });
+    return changed ? out : list;
+  };
+  strokes = mapList(strokes);
+  undoStack = undoStack.map(mapList);
+  redoStack = redoStack.map(mapList);
+  return memo.size > 0;
+}
+
+// Pendant un geste (tracé, déplacement, frappe…), on attend : le décalage sera appliqué
+// d'un coup juste après.
+const stickyBusy = () => !!(gesture || drag || edit || current || erasing || styleDraft);
+
+function syncPins() {
+  if (stickyBusy()) return;
+  let moved = false;
+  for (const [wid, at] of pinAt) {
+    const win = winById.get(wid);
+    if (win && (win.x !== at.x || win.y !== at.y)) {
+      moved = shiftPinned((pin) => pin.wid === wid, win.x - at.x, win.y - at.y) || moved;
+      pinAt.set(wid, { x: win.x, y: win.y });
+    }
+  }
+  for (const [wid, due] of scrollDue) {
+    moved = shiftPinned((pin) => pin.wid === wid && (!pin.title || !due.title || pin.title === due.title), 0, due.dy) || moved;
+  }
+  scrollDue.clear();
+  if (moved) {
+    redraw();
+    renderLive();
+  }
+}
+
+api.onWindows((list) => {
+  windows = list;
+  winById = new Map(list.map((w) => [w.id, w]));
+  // Sans l'autorisation « Enregistrement de l'écran », macOS ne donne aucun titre :
+  // ni suivi des onglets, ni suivi du défilement.
+  if (settings.sticky && mode === 'draw' && !permissionHinted && list.length > 1 && list.every((w) => !w.title)) {
+    permissionHinted = true;
+    hint(
+      'Sticky : autorise FreeBrush dans <b>Réglages Système → Confidentialité → Enregistrement de l’écran</b> pour suivre les onglets et le défilement',
+      7000
+    );
+  }
+  syncPins();
+  redraw();
+  renderLive();
+  pickTracked();
+});
+
+// --- Suivi du défilement : la fenêtre au premier plan qui porte des dessins visibles ---
+const tracker = { wid: null, stream: null, video: null, prev: null, title: '', busy: false, fresh: false, last: 0, token: 0 };
+const sampler = document.createElement('canvas');
+const sctx = sampler.getContext('2d', { willReadFrequently: true });
+
+function pickTracked() {
+  const active = mode !== 'off' && strokes.some((s) => s.pin);
+  const target = active ? windows.find((w) => strokes.some((s) => s.pin && s.pin.wid === w.id && shown(s))) : null;
+  const wid = target ? target.id : null;
+  if (wid !== tracker.wid) startTracking(wid);
+}
+
+function stopTracking() {
+  tracker.token++;
+  if (tracker.stream) for (const t of tracker.stream.getTracks()) t.stop();
+  if (tracker.video) tracker.video.srcObject = null;
+  tracker.stream = null;
+  tracker.prev = null;
+  tracker.wid = null;
+}
+
+async function startTracking(wid) {
+  stopTracking();
+  tracker.wid = wid;
+  if (wid === null) return;
+  const token = tracker.token;
+  const id = await api.stickySource(wid);
+  if (token !== tracker.token || !id) return;
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, maxFrameRate: 30 } },
+    });
+  } catch {
+    try {
+      // Repli : la même fenêtre, servie par le process principal.
+      stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: 30 } });
+    } catch (err) {
+      console.warn('[FreeBrush] Suivi du défilement indisponible :', err && err.message);
+    }
+  }
+  if (!stream) return;
+  if (token !== tracker.token) {
+    for (const t of stream.getTracks()) t.stop();
+    return;
+  }
+  tracker.stream = stream;
+  if (!tracker.video) {
+    tracker.video = document.createElement('video');
+    tracker.video.muted = true;
+    tracker.video.playsInline = true;
+  }
+  tracker.video.srcObject = stream;
+  tracker.video.play().catch(() => {});
+  watchFrames(token);
+}
+
+// Une image neuve toutes les ~70 ms au plus.
+function watchFrames(token) {
+  const v = tracker.video;
+  if (!v || token !== tracker.token) return;
+  if (v.requestVideoFrameCallback) {
+    v.requestVideoFrameCallback(() => {
+      if (token !== tracker.token) return;
+      tracker.fresh = true;
+      watchFrames(token);
+    });
+  } else {
+    tracker.fresh = true;
+  }
+}
+
+function sampleFrame() {
+  const v = tracker.video;
+  const win = winById.get(tracker.wid);
+  if (!tracker.stream || !v || !win || !tracker.fresh || v.readyState < 2 || !v.videoHeight) return;
+  const now = performance.now();
+  if (now - tracker.last < 70) return;
+  tracker.fresh = !v.requestVideoFrameCallback;
+  tracker.last = now;
+  const SCROLL = window.FB_SCROLL;
+  const rows = Math.min(v.videoHeight, 2400);
+  if (sampler.width !== SCROLL.COLS || sampler.height !== rows) {
+    sampler.width = SCROLL.COLS;
+    sampler.height = rows;
+    tracker.prev = null;
+  }
+  sctx.drawImage(v, 0, 0, SCROLL.COLS, rows);
+  const cur = SCROLL.lumaOf(sctx.getImageData(0, 0, SCROLL.COLS, rows).data, rows);
+  const title = normTitle(win.title);
+  // Un autre onglet ou une autre page : on repart de zéro, sans comparer.
+  if (tracker.prev && tracker.title === title) {
+    const px = SCROLL.findShift(tracker.prev, cur, rows);
+    if (px) {
+      const dy = -px * (win.h / rows); // pixels de l'image → points de l'écran
+      const due = scrollDue.get(tracker.wid);
+      if (due && due.title === title) due.dy += dy;
+      else scrollDue.set(tracker.wid, { dy, title });
+      syncPins();
+    }
+  }
+  tracker.prev = cur;
+  tracker.title = title;
+}
+
+// --- Bouton et réglage ---
+function updateStickyButton() {
+  const on = !!settings.sticky;
+  stickyBtn.classList.toggle('on', on);
+  stickyBtn.setAttribute('aria-checked', String(on));
+  stickyBtn.title = on
+    ? 'Sticky activé (S) : les dessins collent à la fenêtre et suivent son défilement · clic pour désactiver'
+    : 'Sticky (S) : coller les dessins à la fenêtre et à l’endroit de la page';
+}
+
+function toggleSticky() {
+  const on = !settings.sticky;
+  settings = { ...settings, sticky: on };
+  api.setSettings({ sticky: on });
+  stickyChanged();
+  updateStickyButton();
+  toast(
+    on
+      ? 'Sticky activé · les dessins collent à la fenêtre (<kbd>M</kbd> puis fais défiler : ils suivent)'
+      : 'Sticky désactivé · les nouveaux dessins restent libres',
+    on ? 2600 : 1600
+  );
+}
+
+function buildSticky() {
+  stickyBtn.innerHTML = `${ICONS.splash}<span class="scheck"></span>`;
+  stickyBtn.addEventListener('click', toggleSticky);
+}
+
+// Le suivi tourne tant que l'overlay est là et qu'il y a quelque chose à suivre.
+function stickyChanged() {
+  const want = mode !== 'off' && (settings.sticky || strokes.some((s) => s.pin));
+  if (want && !stickyTimer) {
+    stickyTimer = setInterval(() => {
+      syncPins();
+      sampleFrame();
+    }, 33);
+  } else if (!want && stickyTimer) {
+    clearInterval(stickyTimer);
+    stickyTimer = null;
+  }
+  if (!want) {
+    stopTracking();
+    if (!strokes.some((s) => s.pin)) pinAt.clear();
+  } else {
+    pickTracked();
+  }
+}
+
+// Molette en mode dessin avec Sticky : on passe en mode souris pour que la page défile.
+live.addEventListener(
+  'wheel',
+  () => {
+    if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit) return;
+    setState({ tool: 'mouse' });
+    const sc = settings.shortcut ? ` · <kbd>${prettyAccel(settings.shortcut)}</kbd> pour reprendre` : '';
+    toast(`Mode souris · fais défiler la page, les dessins suivent${sc}`, 2600);
+  },
+  { passive: true }
+);
 
 // ---------------------------------------------------------------------------
 // Puces d'info
@@ -2522,6 +3200,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     if (!fontPop.hidden) return closeFontPop();
+    if (!shapePop.hidden) return closeShapePop();
     if (!colorPop.hidden) {
       closeColorPop();
       return focusEditor();
@@ -2603,6 +3282,11 @@ window.addEventListener('keydown', (e) => {
 
   const tool = TOOLS.find((t) => t.key.toLowerCase() === key);
   if (tool) return setState({ tool: tool.id });
+  const shape = SHAPES.find((k) => k.key && k.key.toLowerCase() === key);
+  if (shape) return pickShape(shape.id);
+  // F : signet Formes. S : mode sticky.
+  if (key === 'f') return toggleShapePop();
+  if (key === 's') return toggleSticky();
 
   // Chiffres 1-8 : couleurs (on lit e.code pour que ça marche aussi en AZERTY).
   const digit = /^Digit([1-8])$/.exec(e.code) || /^Numpad([1-8])$/.exec(e.code);
@@ -2679,6 +3363,13 @@ function applySettings(s) {
   if (edit) return;
   // Idem quand des textes sont sélectionnés : la barre Texte montre leur style.
   if (!selHasText()) loadTextDefaults();
+  state.shape = {
+    kind: SHAPE_BY_ID[settings.shapeKind] ? settings.shapeKind : state.shape.kind,
+    dash: SHAPE_DASHES.some((d) => d.id === settings.shapeDash) ? settings.shapeDash : state.shape.dash,
+    fill: SHAPE_FILLS.some((f) => f.id === settings.shapeFill) ? settings.shapeFill : state.shape.fill,
+    round: settings.shapeRound ?? state.shape.round,
+  };
+  stickyChanged();
   setState(
     {
       tool: state.tool === 'mouse' ? 'mouse' : settings.tool || state.tool,
@@ -2699,9 +3390,17 @@ api.onMode((m, s, insets, opts) => {
     closeColorPop();
     drag = null;
     if (gesture) cancelGesture();
+    closeShapePop();
     setSelection([]);
     setHoverCursor('');
     if (state.tool === 'mouse') setState({ tool: lastDrawTool }, { persist: false });
+  }
+  // En sortant, seuls les dessins accrochés restent, sauf si on garde tout.
+  if (m === 'persist' && opts && !opts.keepLoose && strokes.some((s) => !s.pin)) {
+    strokes = strokes.filter((s) => s.pin);
+    undoStack = [];
+    redoStack = [];
+    commit();
   }
   mode = m;
   if (s) applySettings(s);
@@ -2733,6 +3432,7 @@ api.onMode((m, s, insets, opts) => {
     toastEl.classList.remove('show');
     if (m === 'off') resetAll();
   }
+  stickyChanged();
 });
 
 api.onClear(resetAll);

@@ -1,9 +1,8 @@
-// Icônes générées en code (pas de fichiers binaires) : un pinceau rose au trait
-// prune, dans le style des icônes de Handy.
+// Icônes générées en code (pas de fichiers binaires) : un pinceau bleu au trait
+// marine, dans le style des icônes de Handy.
 const { nativeImage } = require('electron');
 
-const PINK = [250, 162, 202];
-const PLUM = [56, 39, 49];
+const SKY = [141, 185, 255];
 const PAPER = [251, 251, 251];
 
 function segDist(px, py, ax, ay, bx, by) {
@@ -74,12 +73,12 @@ function trayIcon() {
   return img;
 }
 
-// --- Icône de l'app : même recette que celle de Handy (tuile rose, mascotte
+// --- Icône de l'app : même recette que celle de Handy (tuile bleue, mascotte
 // blanche au contour noir, ombre grise, petite tête), mais avec un pinceau.
 const INK = [22, 20, 21];
 const SHADE = [214, 214, 214];
 const METAL = [232, 230, 231];
-const PAINT = [218, 88, 147];
+const PAINT = [37, 99, 235];
 
 // Cône arrondi (rayon interpolé le long du segment).
 function cone(x, y, ax, ay, ra, bx, by, rb) {
@@ -132,7 +131,7 @@ function appIcon(scale = 8) {
     { sdf: (x, y) => ellipse(x, y, 29.2, 31.6, 1.25, 2.1), color: INK },
     { sdf: smile, color: INK },
   ].map((l) => ({ ...l, sdf: fit(l.sdf) }));
-  return raster(64, scale, [{ sdf: tile, color: PINK }, ...mascot]);
+  return raster(64, scale, [{ sdf: tile, color: SKY }, ...mascot]);
 }
 
 module.exports = { trayIcon, appIcon };

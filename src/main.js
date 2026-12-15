@@ -7,9 +7,11 @@ const {
   Tray,
   Menu,
   nativeTheme,
+  desktopCapturer,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 const { trayIcon, appIcon } = require('./icons');
 
 const isMac = process.platform === 'darwin';
@@ -48,13 +50,20 @@ const DEFAULTS = {
   // Barre glissée à la main : centre en fraction de l'écran ({ x, y }), sinon null.
   toolbarSpot: null,
   tool: 'pen',
-  color: '#da5893',
+  color: '#2563eb',
   opacity: 1,
   // Couleurs des touches 1 à 8 (modifiables depuis la palette du mode dessin).
-  palette: ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'],
+  palette: ['#2563eb', '#8db9ff', '#dc2626', '#d97706', '#2f7d5b', '#da5893', '#0f0f0f', '#fbfbfb'],
   recentColors: [],
   size: 6,
   showHints: true,
+  // Mode sticky : chaque dessin s'accroche à la fenêtre sous lui et suit son défilement.
+  sticky: false,
+  // Signet Formes : dernière forme choisie et son style.
+  shapeKind: 'arrow',
+  shapeDash: 'solid',
+  shapeFill: 'none',
+  shapeRound: false,
   // Outil Texte
   textFont: 'system',
   textSize: 32,
@@ -68,9 +77,18 @@ const DEFAULTS = {
 let settings = { ...DEFAULTS };
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
+// Réglages d'avant la DA bleue : la palette et la couleur roses d'origine passent au bleu.
+const PINK_PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
+function migrateSettings(s) {
+  const same = (a, b) => String(a || '').toLowerCase() === b;
+  if (Array.isArray(s.palette) && PINK_PALETTE.every((c, i) => same(s.palette[i], c))) s.palette = DEFAULTS.palette.slice();
+  if (same(s.color, '#da5893')) s.color = DEFAULTS.color;
+  return s;
+}
+
 function loadSettings() {
   try {
-    settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
+    settings = migrateSettings({ ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) });
   } catch {
     settings = { ...DEFAULTS };
   }
@@ -122,6 +140,7 @@ let overlayDisplayId = null;
 let mode = 'off'; // off | draw | persist
 let mouseMode = false; // mode souris : en mode dessin, les clics traversent l'overlay
 let strokeCount = 0;
+let pinnedCount = 0; // dessins accrochés à une fenêtre (mode sticky)
 
 function ensureOverlay() {
   if (overlay && !overlay.isDestroyed()) return overlay;
@@ -155,11 +174,18 @@ function ensureOverlay() {
   });
   overlayReady = new Promise((resolve) => overlay.webContents.once('did-finish-load', resolve));
   overlay.loadFile(path.join(__dirname, 'overlay', 'index.html'));
+  // Repli du suivi du défilement : getDisplayMedia reçoit la fenêtre choisie par l'overlay.
+  overlay.webContents.session.setDisplayMediaRequestHandler((_req, cb) => {
+    if (stickySource) cb({ video: stickySource });
+    else cb({});
+  });
   overlay.on('closed', () => {
     overlay = null;
     mode = 'off';
     mouseMode = false;
     strokeCount = 0;
+    pinnedCount = 0;
+    updateWindowWatch();
     updateTray();
   });
   return overlay;
@@ -190,6 +216,8 @@ async function enterDraw(opts = {}) {
 
   mode = 'draw';
   ov.webContents.send('overlay:mode', 'draw', settings, insets, opts);
+  updateWindowWatch();
+  sendWindows();
   ov.show();
   ov.moveTop();
   ov.focus();
@@ -199,16 +227,18 @@ async function enterDraw(opts = {}) {
 function exitDraw() {
   if (!overlay || mode !== 'draw') return;
   mouseMode = false;
-  if (settings.keepDrawings && strokeCount > 0) {
-    // Les dessins restent affichés, mais les clics traversent l'overlay.
+  if ((settings.keepDrawings && strokeCount > 0) || pinnedCount > 0) {
+    // Les dessins restent affichés, mais les clics traversent l'overlay. Les dessins
+    // accrochés (sticky) restent toujours ; les autres seulement avec « Garder les dessins ».
     mode = 'persist';
     overlay.setIgnoreMouseEvents(true);
-    overlay.webContents.send('overlay:mode', 'persist', settings);
+    overlay.webContents.send('overlay:mode', 'persist', settings, null, { keepLoose: !!settings.keepDrawings });
   } else {
     mode = 'off';
     overlay.webContents.send('overlay:mode', 'off', settings);
     overlay.hide();
   }
+  updateWindowWatch();
   updateTray();
 }
 
@@ -220,6 +250,8 @@ function clearDrawings() {
     overlay.webContents.send('overlay:mode', 'off', settings);
     overlay.hide();
   }
+  pinnedCount = 0;
+  updateWindowWatch();
   updateTray();
 }
 
@@ -247,6 +279,102 @@ function setMouseMode(on) {
 function resumeDrawing() {
   if (!overlay || mode !== 'draw' || !mouseMode) return;
   overlay.webContents.send('overlay:resume');
+}
+
+// ---------------------------------------------------------------------------
+// Mode sticky : liste des fenêtres visibles (macOS)
+// ---------------------------------------------------------------------------
+// Un petit script JXA tourne en continu : il lit la liste des fenêtres de CoreGraphics
+// (position, taille, app, titre, de l'avant vers l'arrière) et l'écrit dès qu'elle change.
+// Pas de module natif à compiler, et pas d'autorisation « Accessibilité » : les titres
+// demandent seulement « Enregistrement de l'écran », déjà nécessaire au suivi du défilement.
+const WINDOW_SCRIPT = (pid) => `
+ObjC.import('CoreGraphics');
+ObjC.import('Foundation');
+const out = $.NSFileHandle.fileHandleWithStandardOutput;
+let last = '';
+for (;;) {
+  const pool = $.NSAutoreleasePool.alloc.init;
+  try {
+    const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))) || [];
+    const wins = [];
+    for (const w of list) {
+      if (w.kCGWindowLayer !== 0 || w.kCGWindowOwnerPID === ${pid} || w.kCGWindowAlpha === 0) continue;
+      const b = w.kCGWindowBounds || {};
+      if (!(b.Width >= 60 && b.Height >= 60)) continue;
+      wins.push([w.kCGWindowNumber, b.X, b.Y, b.Width, b.Height, w.kCGWindowOwnerName || '', w.kCGWindowName || '']);
+    }
+    const s = JSON.stringify(wins);
+    if (s !== last) {
+      last = s;
+      out.writeData($(s + '\\n').dataUsingEncoding($.NSUTF8StringEncoding));
+    }
+  } catch (e) {}
+  pool.drain;
+  delay(0.05);
+}`;
+
+let watcher = null;
+let watcherRecycle = null;
+let lastWindows = [];
+let stickySource = null; // source de capture de la fenêtre suivie (repli getDisplayMedia)
+
+const wantWindowWatch = () => isMac && !!overlay && mode !== 'off' && (settings.sticky || pinnedCount > 0);
+
+function updateWindowWatch() {
+  if (wantWindowWatch()) startWindowWatch();
+  else stopWindowWatch();
+}
+
+function startWindowWatch() {
+  if (watcher) return;
+  let buf = '';
+  const proc = spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', WINDOW_SCRIPT(process.pid)], {
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  watcher = proc;
+  proc.stdout.setEncoding('utf8');
+  proc.stdout.on('data', (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 1);
+      try {
+        lastWindows = JSON.parse(line);
+        sendWindows();
+      } catch {
+        /* ligne incomplète */
+      }
+    }
+  });
+  proc.on('error', (err) => console.warn('[FreeBrush] Suivi des fenêtres indisponible :', err.message));
+  proc.on('exit', () => {
+    if (watcher !== proc) return;
+    watcher = null;
+    clearTimeout(watcherRecycle);
+    // Le script s'est arrêté (ou a été recyclé) : on le relance s'il sert encore.
+    if (wantWindowWatch()) setTimeout(updateWindowWatch, 800);
+  });
+  // Recyclé toutes les 10 minutes : la mémoire du script reste petite.
+  clearTimeout(watcherRecycle);
+  watcherRecycle = setTimeout(() => proc.kill(), 10 * 60 * 1000);
+}
+
+function stopWindowWatch() {
+  clearTimeout(watcherRecycle);
+  if (!watcher) return;
+  const proc = watcher;
+  watcher = null;
+  proc.kill();
+}
+
+// Fenêtres en coordonnées de l'overlay (qui couvre l'écran du dessin).
+function sendWindows() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const b = overlay.getBounds();
+  const list = lastWindows.map(([id, x, y, w, h, app, title]) => ({ id, x: x - b.x, y: y - b.y, w, h, app, title }));
+  overlay.webContents.send('overlay:windows', list);
 }
 
 // Ouvre le mode dessin directement sur l'outil Texte.
@@ -413,6 +541,7 @@ ipcMain.handle('settings:set', (_e, patch = {}) => {
   if ('theme' in patch) nativeTheme.themeSource = settings.theme;
   saveSettings();
   broadcastSettings();
+  if ('sticky' in patch) updateWindowWatch();
   updateTray();
   return { ok: true, settings };
 });
@@ -439,10 +568,31 @@ ipcMain.on('overlay:through', (_e, through) => {
   if (through) overlay.setIgnoreMouseEvents(true, { forward: true });
   else overlay.setIgnoreMouseEvents(false);
 });
-ipcMain.on('overlay:count', (_e, n) => {
+ipcMain.on('overlay:count', (_e, n, pinned = 0) => {
   const changed = (strokeCount > 0) !== (n > 0);
   strokeCount = n;
+  if ((pinnedCount > 0) !== (pinned > 0)) {
+    pinnedCount = pinned;
+    updateWindowWatch();
+  }
+  pinnedCount = pinned;
   if (changed) updateTray();
+});
+
+// Source de capture d'une fenêtre (identifiant CoreGraphics), pour mesurer son défilement.
+ipcMain.handle('sticky:source', async (_e, wid) => {
+  try {
+    const sources = await desktopCapturer.getSources({
+      types: ['window'],
+      thumbnailSize: { width: 0, height: 0 },
+      fetchWindowIcons: false,
+    });
+    stickySource = sources.find((src) => src.id.startsWith(`window:${wid}:`)) || null;
+  } catch (err) {
+    console.warn('[FreeBrush] Capture de fenêtre indisponible :', err.message);
+    stickySource = null;
+  }
+  return stickySource ? stickySource.id : null;
 });
 
 // ---------------------------------------------------------------------------
@@ -478,7 +628,10 @@ function boot() {
 
   ensureOverlay();
   screen.on('display-metrics-changed', (_e, display) => {
-    if (overlay && display.id === overlayDisplayId) overlay.setBounds(display.bounds);
+    if (overlay && display.id === overlayDisplayId) {
+      overlay.setBounds(display.bounds);
+      sendWindows();
+    }
   });
 
   if (isMac) app.dock.hide();
@@ -489,4 +642,7 @@ app.on('activate', openSettings);
 app.on('window-all-closed', () => {
   /* on reste dans la barre de menus */
 });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  stopWindowWatch();
+});

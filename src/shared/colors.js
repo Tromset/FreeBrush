@@ -1,8 +1,8 @@
 // Couleurs : conversions (hex, RVB, TSV, TSL), harmonies et contraste.
 // Partagé par l'overlay et la fenêtre de réglages.
 window.FB_COLORS = (() => {
-  // Palette tirée des couleurs de Handy (+ un bleu, utile pour annoter). Touches 1 à 8.
-  const DEFAULT_PALETTE = ['#da5893', '#faa2ca', '#dc2626', '#d97706', '#2f7d5b', '#3b82f6', '#0f0f0f', '#fbfbfb'];
+  // Palette de la DA bleue (+ un rose, utile pour annoter). Touches 1 à 8.
+  const DEFAULT_PALETTE = ['#2563eb', '#8db9ff', '#dc2626', '#d97706', '#2f7d5b', '#da5893', '#0f0f0f', '#fbfbfb'];
   const RECENT_MAX = 10;
   const OPACITY_MIN = 0.05;
 

@@ -52,6 +52,35 @@
         <div class="scard" id="bar">
           <div class="grip" id="grip" title="Glisser pour déplacer la barre · double-clic : la remettre à sa place"></div>
           <div class="group" id="tools"></div>
+          <div class="shapepick" id="shapepick">
+            <button class="tbtn sbtn" id="shape-btn" title="Formes (F) : ligne, flèche, rectangle, ellipse, triangle, losange, étoile"></button>
+            <div class="cpop spop" id="shape-pop" hidden>
+              <div class="sp-head">
+                <div class="sp-title">Formes</div>
+                <canvas id="sp-preview" title="Aperçu avec la couleur et l’épaisseur actuelles"></canvas>
+              </div>
+              <div class="sp-kinds" id="sp-kinds"></div>
+              <div class="cp-rows">
+                <div class="cp-row">
+                  <div class="cp-label">Trait</div>
+                  <div class="cp-content"><div class="cp-seg" id="sp-dash"></div></div>
+                </div>
+                <div class="cp-row" id="sp-fill-row">
+                  <div class="cp-label">Remplissage</div>
+                  <div class="cp-content"><div class="cp-seg" id="sp-fill"></div></div>
+                </div>
+                <div class="cp-row" id="sp-round-row">
+                  <div class="cp-label">Coins</div>
+                  <div class="cp-content"><div class="cp-seg" id="sp-round"></div></div>
+                </div>
+                <div class="cp-row">
+                  <div class="cp-label">Épaisseur</div>
+                  <div class="cp-content"><div class="cp-seg" id="sp-size"></div></div>
+                </div>
+                <div class="cp-note">Avec une sélection, la forme et son style s’appliquent aux formes choisies. <kbd>⇧</kbd> pendant le tracé : carré, cercle, angle de 15°.</div>
+              </div>
+            </div>
+          </div>
           <span class="sep"></span>
           <div class="colorpick">
             <button class="tbtn pbtn" id="palette-btn" title="Palette de couleurs (K)"></button>
@@ -118,6 +147,8 @@
           <span class="sep"></span>
           <div class="group" id="sizes"></div>
           <span class="sep"></span>
+          <button class="tbtn stickybtn" id="sticky-btn" role="switch" aria-checked="false"></button>
+          <span class="sep"></span>
           <div class="group" id="actions"></div>
           <button class="sx" id="close" title="Quitter le mode dessin (Échap)"></button>
         </div>
@@ -127,6 +158,7 @@
     <script src="../shared/icons.js"></script>
     <script src="../shared/colors.js"></script>
     <script src="../shared/fonts.js"></script>
+    <script src="scroll-match.js"></script>
     <script src="overlay.js"></script>
   </body>
 </html>

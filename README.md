@@ -1,6 +1,6 @@
 # FreeBrush
 
-Dessine, surligne et annote directement sur ton écran. L'interface reprend la DA de [Handy](https://handy.computer) : palette rose `#faa2ca` / prune `#382731`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
+Dessine, surligne et annote directement sur ton écran. L'interface reprend la structure de [Handy](https://handy.computer), passée au bleu : bleu ciel `#8db9ff` / marine `#1c2a48`, accent `#2563eb`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
 
 ## Compatibilité
 
@@ -65,7 +65,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.4.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.5.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -87,9 +87,10 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `V`             | sélection, icône en forme de mire (voir plus bas) |
 | `P`             | stylo                                   |
 | `H`             | surligneur                              |
-| `A`             | flèche                                  |
-| `R`             | rectangle                               |
-| `O`             | ellipse                                 |
+| `F`             | signet **Formes** (voir plus bas)       |
+| `L` / `A`       | ligne / flèche                          |
+| `R` / `O`       | rectangle / ellipse                     |
+| `S`             | mode **sticky** (voir plus bas)         |
 | `T`             | texte (voir plus bas)                   |
 | `E`             | gomme (efface trait par trait)          |
 | `1` à `8`       | couleurs de la palette                  |
@@ -109,14 +110,14 @@ Double-clic sur la poignée : elle revient à la position choisie dans **Réglag
 
 ## Palette de couleurs
 
-Toutes les couleurs sont rangées dans le bouton palette de la barre (ou `K`) : la barre ne garde que ce bouton, dont la pastille montre la couleur actuelle ; il porte l'anneau rose quand cette couleur n'est pas l'une des 8.
+Toutes les couleurs sont rangées dans le bouton palette de la barre (ou `K`) : la barre ne garde que ce bouton, dont la pastille montre la couleur actuelle ; il porte l'anneau bleu quand cette couleur n'est pas l'une des 8.
 
 | Réglage            | Détail                                                                 |
 | ------------------ | ---------------------------------------------------------------------- |
 | Roue chromatique   | la teinte autour, la saturation vers le bord ; clic ou glisser          |
 | Luminosité, saturation | curseurs, la piste montre la plage parcourue                       |
 | Opacité            | 5 à 100 %, pour tous les outils (une flèche ou un texte reste d'un seul tenant) |
-| Hex et RVB         | saisie directe (`#DA5893`, `DA5`, ou trois valeurs de 0 à 255)          |
+| Hex et RVB         | saisie directe (`#2563EB`, `25E`, ou trois valeurs de 0 à 255)          |
 | Pipette            | prend la couleur de n'importe quel pixel de l'écran                    |
 | Avant / après      | la moitié gauche de l'aperçu revient à la couleur d'ouverture          |
 | Harmonies          | opposée, voisines, triade, carré, nuances : calculées depuis la couleur choisie |
@@ -125,13 +126,39 @@ Toutes les couleurs sont rangées dans le bouton palette de la barre (ou `K`) : 
 
 Avec une sélection, chaque changement de couleur ou d'opacité s'applique à tous les éléments choisis, en direct, et s'annule d'un seul `⌘Z`. La couleur, l'opacité, la palette et les couleurs récentes sont mémorisées ; elles se règlent aussi dans **Réglages → Dessin** (où « + » ouvre le sélecteur de couleurs du système).
 
+## Formes
+
+Toutes les formes tiennent dans un seul bouton de la barre, le signet **Formes** (`F`) : il montre la forme active, un clic la reprend et ouvre le panneau.
+
+| Réglage      | Détail                                                                  |
+| ------------ | ----------------------------------------------------------------------- |
+| Forme        | ligne, flèche, double flèche, rectangle, ellipse, triangle, losange, étoile |
+| Trait        | plein, tirets, pointillés                                               |
+| Remplissage  | aucun, léger, plein (formes fermées)                                    |
+| Coins        | droits ou arrondis (rectangle)                                          |
+| Épaisseur    | 2 à 18 px                                                               |
+
+Un aperçu en haut du panneau montre la forme avec la couleur, l'opacité et l'épaisseur actuelles. Avec une sélection, le panneau change les formes choisies : un rectangle devient une étoile, une flèche une ligne, un trait passe en pointillés, en une seule étape d'annulation. Le style est mémorisé. `⇧` pendant le tracé donne toujours un carré, un cercle ou un angle de 15°.
+
+## Mode sticky
+
+Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) est une case à cocher : coché, chaque nouveau dessin colle à la fenêtre qui est dessous, à l'endroit précis de sa page. Exemple : une flèche sur une vidéo YouTube reste sur la vidéo.
+
+- la fenêtre bouge : le dessin la suit ; une autre fenêtre passe devant : elle le cache ;
+- la fenêtre est réduite, masquée ou sur un autre bureau : le dessin disparaît, puis revient avec elle ;
+- la page défile : le dessin défile avec elle (passe en mode souris `M`, ou fais tourner la molette pendant le dessin, qui y bascule toute seule) ;
+- un autre onglet ou une autre vidéo (le titre de la fenêtre change) : le dessin se cache, et revient quand on y retourne ;
+- en quittant le mode dessin, les dessins accrochés restent à l'écran et les clics passent au travers ; les autres sont effacés, sauf avec « Garder les dessins en sortant ».
+
+Le défilement est mesuré en filmant la fenêtre suivie (image par image, sur place, rien ne sort de la machine). macOS demande donc l'autorisation **Enregistrement de l'écran** pour FreeBrush (Réglages Système → Confidentialité et sécurité) : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page (zoom, redimensionnement) n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+
 ## Mode souris
 
 L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans le quitter : les dessins et la barre d'outils restent à l'écran, mais les clics et la frappe vont aux apps en dessous. On peut cliquer dans une fenêtre, écrire dans un champ, faire défiler une page, puis reprendre l'annotation.
 
 - la barre d'outils reste cliquable : choisis un outil pour reprendre le dessin ;
 - le raccourci du mode dessin (**⌃⇧D** par défaut) reprend le dernier outil au lieu de quitter ; « Reprendre le dessin » est aussi dans la barre de menus ;
-- le liseré rose s'estompe tant que le mode souris est actif ;
+- le liseré bleu s'estompe tant que le mode souris est actif ;
 - le mode souris n'est pas mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
 
 ## Sélectionner, déplacer, redimensionner, pivoter, supprimer
@@ -199,10 +226,11 @@ bin/free-brush.js     commande terminal (lance Electron en arrière-plan)
 bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
 src/main.js           process principal : raccourci global, overlay, barre de menus, réglages
 src/overlay/          calque transparent plein écran + barre d'outils
+src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
 src/settings/         fenêtre de réglages
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
 src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
-src/shared/theme.css  jetons de couleur de Handy
+src/shared/theme.css  jetons de couleur (structure de Handy, DA bleue)
 ```
 
 Les réglages sont enregistrés dans `~/Library/Application Support/FreeBrush/settings.json`.
