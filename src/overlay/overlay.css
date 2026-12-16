@@ -1,13 +1,13 @@
 /* Overlay plein écran. La barre reprend la "pilule" d'enregistrement de Handy :
    surface plate, bord fin, rayon 24px, apparition "pop" 460ms. */
 :root {
-  --s-surface: color-mix(in srgb, var(--color-background) 98%, transparent);
+  --s-surface: rgba(var(--rgb-background), 0.98);
   --s-accent: var(--color-logo-primary);
   --s-muted: var(--color-ink-2);
   --s-faint: var(--color-ink-3);
   --s-border: var(--color-line);
   --s-hair: var(--color-wash);
-  --s-accent-soft: color-mix(in srgb, var(--color-logo-primary) 22%, transparent);
+  --s-accent-soft: rgba(var(--rgb-logo-primary), 0.22);
 }
 
 html,
@@ -42,8 +42,8 @@ canvas {
   opacity: 0;
   transition: opacity 200ms ease-out;
   box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--color-logo-primary) 85%, transparent),
-    inset 0 0 28px color-mix(in srgb, var(--color-logo-primary) 30%, transparent);
+    inset 0 0 0 2px rgba(var(--rgb-logo-primary), 0.85),
+    inset 0 0 28px rgba(var(--rgb-logo-primary), 0.3);
 }
 body.drawing #frame {
   opacity: 1;
@@ -196,7 +196,7 @@ body.moving-bar .grip {
   color: var(--color-text);
 }
 .tbtn.active {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
 }
 .tbtn:disabled {
@@ -327,7 +327,7 @@ body.drawing.text-tool.over-text {
   color: var(--ink);
   caret-color: var(--c);
   border-radius: var(--r);
-  outline: 1.5px dashed color-mix(in srgb, var(--color-logo-primary) 90%, transparent);
+  outline: 1.5px dashed rgba(var(--rgb-logo-primary), 0.9);
   outline-offset: 3px;
   cursor: text;
   text-decoration-thickness: var(--ul);
@@ -338,7 +338,7 @@ body.drawing.text-tool.over-text {
   display: none;
 }
 #text-editor[data-bg="soft"] {
-  background: color-mix(in srgb, var(--c) 22%, transparent);
+  background: var(--c-soft);
 }
 #text-editor[data-bg="fill"] {
   background: var(--c);
@@ -457,7 +457,7 @@ body.drawing.mouse-tool #frame {
   cursor: pointer;
 }
 .fbtn:hover {
-  background: color-mix(in srgb, var(--color-mid-gray) 18%, transparent);
+  background: rgba(var(--rgb-mid-gray), 0.18);
 }
 #font-name {
   overflow: hidden;
@@ -546,7 +546,7 @@ body.drawing.mouse-tool #frame {
   background: var(--s-hair);
 }
 .fitem.active {
-  background: color-mix(in srgb, var(--color-logo-primary) 45%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.45);
 }
 
 /* Taille */
@@ -589,7 +589,7 @@ body.drawing.mouse-tool #frame {
   background: var(--s-hair);
 }
 .bgprev[data-bg="soft"] {
-  background: color-mix(in srgb, var(--c) 22%, transparent);
+  background: var(--c-soft);
 }
 .bgprev[data-bg="fill"] {
   background: var(--c);
@@ -623,7 +623,7 @@ body.drawing.mouse-tool #frame {
   box-shadow: inset 0 0 0 2px var(--s-accent);
 }
 .pbtn.open {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
 }
 
@@ -972,7 +972,7 @@ body.drawing.mouse-tool #frame {
   opacity: 0.55;
 }
 .sbtn.open {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
 }
 .spop {
@@ -1044,7 +1044,7 @@ body.drawing.mouse-tool #frame {
     border-color 120ms ease;
 }
 .stickybtn.on {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
 }
 .stickybtn.on .scheck {

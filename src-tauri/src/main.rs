@@ -3,6 +3,7 @@
 // transparente, fenêtre de réglages, suivi des fenêtres du mode sticky.
 // Les pages (overlay et réglages) restent en HTML/JS dans ../src et parlent à ce
 // cœur par src/shared/bridge.js, qui garde l'interface de l'ancien preload.
+// Sur macOS, le cœur lit aussi le stylet des tablettes graphiques (pression, gomme).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod icons;
@@ -73,6 +74,17 @@ struct Inner {
     watching: bool,
     pointer_gen: u64,
     track_gen: u64,
+    tablet: TabletState,
+}
+
+/// Tablette graphique : ce qu'on en sait, et le dernier échantillon envoyé à l'overlay.
+#[derive(Default)]
+struct TabletState {
+    /// Un stylet a été vu depuis le lancement.
+    seen: bool,
+    /// Bout du stylet près de la tablette : `Some(true)` pour la gomme.
+    near: Option<bool>,
+    last_pressure: f64,
 }
 
 struct AppState(Mutex<Inner>);
@@ -504,6 +516,76 @@ fn sticky_track(app: AppHandle, wid: Option<u32>) -> bool {
         let _ = (gen, wid);
         false
     }
+}
+
+// ---------------------------------------------------------------------------
+// Tablette graphique
+// ---------------------------------------------------------------------------
+fn tablet_status_value(t: &TabletState) -> Value {
+    json!({
+        "seen": t.seen,
+        "near": t.near.is_some(),
+        "eraser": t.near == Some(true),
+    })
+}
+
+/// Échantillon du stylet (macOS) : la pression part vers l'overlay pendant le dessin,
+/// l'approche du stylet (pointe ou gomme) aussi, et la fenêtre de réglages est prévenue
+/// quand une tablette apparaît.
+#[cfg(target_os = "macos")]
+fn on_tablet(app: &AppHandle, ev: macos::TabletEvent) {
+    let (drawing, first, status) = {
+        let mut st = state(app);
+        let first = !st.tablet.seen;
+        st.tablet.seen = true;
+        let drawing = st.mode == Mode::Draw && !st.mouse_mode;
+        let mut status = None;
+        match ev {
+            macos::TabletEvent::Point { pressure, .. } => {
+                // Le stylet au repos envoie des zéros en rafale : seuls les changements comptent.
+                if (pressure - st.tablet.last_pressure).abs() < 0.002 {
+                    return;
+                }
+                st.tablet.last_pressure = pressure;
+            }
+            macos::TabletEvent::Proximity { entering, eraser } => {
+                st.tablet.near = entering.then_some(eraser);
+                st.tablet.last_pressure = 0.0;
+                status = Some(tablet_status_value(&st.tablet));
+            }
+        }
+        if first {
+            status = Some(tablet_status_value(&st.tablet));
+        }
+        (drawing, first, status)
+    };
+    if first {
+        println!("[FreeBrush] Tablette graphique détectée.");
+    }
+    if let Some(status) = status {
+        let _ = app.emit("tablet:status", status);
+    }
+    if !drawing {
+        return;
+    }
+    let payload = match ev {
+        macos::TabletEvent::Point {
+            pressure,
+            tilt_x,
+            tilt_y,
+        } => {
+            json!({ "kind": "point", "pressure": pressure, "tiltX": tilt_x, "tiltY": tilt_y })
+        }
+        macos::TabletEvent::Proximity { entering, eraser } => {
+            json!({ "kind": "proximity", "entering": entering, "eraser": eraser })
+        }
+    };
+    send_overlay(app, "tablet:sample", payload);
+}
+
+#[tauri::command]
+fn tablet_status(app: AppHandle) -> Value {
+    tablet_status_value(&state(&app).tablet)
 }
 
 // ---------------------------------------------------------------------------
@@ -956,6 +1038,7 @@ fn main() {
             overlay_through,
             overlay_count,
             sticky_track,
+            tablet_status,
             window_ready,
             log,
         ])
@@ -985,6 +1068,7 @@ fn main() {
                 watching: false,
                 pointer_gen: 0,
                 track_gen: 0,
+                tablet: TabletState::default(),
             })));
             apply_theme(&handle);
             set_dock(&handle, false);
@@ -1003,6 +1087,12 @@ fn main() {
                 "[FreeBrush] Prêt. {} pour activer le mode dessin.",
                 pretty_shortcut(&shortcut)
             );
+
+            #[cfg(target_os = "macos")]
+            {
+                let app = handle.clone();
+                macos::watch_tablet(move |ev| on_tablet(&app, ev));
+            }
 
             ensure_overlay(&handle);
             run_command(&handle, start.unwrap_or("settings"));

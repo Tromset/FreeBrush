@@ -24,6 +24,10 @@ pub fn defaults() -> Settings {
         "showHints": true,
         // Mode sticky : chaque dessin s'accroche à la fenêtre sous lui et suit son défilement.
         "sticky": false,
+        // Tablette graphique : épaisseur selon la pression, réponse du stylet, bout gomme.
+        "tabletPressure": true,
+        "tabletCurve": "normal",
+        "tabletEraser": true,
         // Signet Formes : dernière forme choisie et son style.
         "shapeKind": "arrow",
         "shapeDash": "solid",

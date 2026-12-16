@@ -177,6 +177,41 @@
           </div>
         </div>
 
+        <div class="group-title">Tablette graphique</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">État</div>
+              <div class="desc" id="tablet-state">Aucun stylet vu pour l’instant : approche-le de la tablette.</div>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Pression du stylet</div>
+              <div class="desc">Le trait du stylo s’épaissit quand on appuie. L’épaisseur choisie correspond à un appui moyen.</div>
+            </div>
+            <label class="switch"><input type="checkbox" data-setting="tabletPressure" /><span></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Réponse</div>
+              <div class="desc">Douce : le trait s’épaissit dès qu’on effleure. Ferme : il faut appuyer.</div>
+            </div>
+            <div class="segmented" data-setting="tabletCurve">
+              <button data-value="soft">Douce</button>
+              <button data-value="normal">Normale</button>
+              <button data-value="firm">Ferme</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Gomme du stylet</div>
+              <div class="desc">Retourner le stylet (ou son bouton gomme) efface, quel que soit l’outil.</div>
+            </div>
+            <label class="switch"><input type="checkbox" data-setting="tabletEraser" /><span></span></label>
+          </div>
+        </div>
+
         <div class="group-title">Comportement</div>
         <div class="card">
           <div class="row">

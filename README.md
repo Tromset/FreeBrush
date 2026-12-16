@@ -4,10 +4,11 @@ Dessine et annote directement sur ton écran. L'interface reprend la structure d
 
 ## Compatibilité
 
-FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.8, sur Mac Intel et Apple Silicon.
+FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.6 et la 12.7.8, sur Mac Intel et Apple Silicon.
 
 - Le cœur de l'app est en **Rust** avec [Tauri 2](https://tauri.app) : l'app est bien plus légère qu'avec Electron (pas de Chromium embarqué, elle utilise le moteur web de macOS). Elle déclare macOS 12 comme minimum, et la compilation le vérifie.
 - Rust : installe-le une fois avec `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Il sert à compiler l'app (`npm start`, `npm run build`, `freebrush update`).
+- Les pages utilisent le moteur web de macOS, celui de Safari 15 sur Monterey : pas de `color-mix()` ni d'autres nouveautés CSS ou JavaScript qu'il ne connaît pas (sur macOS 12.7.6, `color-mix()` rendait la barre d'outils transparente).
 - Node.js : prends la version **22 LTS**. Node 24 et plus exige macOS 13.5 et ne s'installe pas sur Monterey.
 
 ## Lancer
@@ -66,7 +67,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.6.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.7.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -101,6 +102,18 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `⌘Z` / `⌘⇧Z`    | annuler / rétablir                      |
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
+
+## Tablette graphique
+
+FreeBrush reconnaît les tablettes à stylet (Wacom, Huion, XP-Pen, un iPad en Sidecar…) dès que leur pilote est installé. Rien à brancher dans l'app : le stylet dessine, et le premier passage du stylet est signalé dans **Réglages → Dessin → Tablette graphique**.
+
+| Réglage            | Détail                                                                 |
+| ------------------ | ---------------------------------------------------------------------- |
+| Pression du stylet | avec le stylo, le trait s'épaissit quand on appuie (de 0,2 à 1,8 fois l'épaisseur choisie, qui correspond à un appui moyen) |
+| Réponse            | douce (le trait s'épaissit dès qu'on effleure), normale, ferme (il faut appuyer) |
+| Gomme du stylet    | retourner le stylet, ou appuyer sur son bouton gomme, efface quel que soit l'outil ; l'anneau du curseur passe en gomme |
+
+Sur macOS, le moteur web présente le stylet comme une souris, sans pression : le cœur Rust lit donc la pression et le bout du stylet dans les événements de la tablette (`src-tauri/src/macos.rs`) et les passe à l'overlay. Sur Windows, la pression vient directement du navigateur intégré. Les formes, flèches et textes gardent une épaisseur fixe ; un trait à pression se déplace, se redimensionne et pivote comme les autres.
 
 ## Barre d'outils
 
@@ -227,7 +240,7 @@ Option **Garder les dessins en sortant** : après `Échap`, les traits restent a
 bin/free-brush.js     commande terminal (lance l'app en arrière-plan)
 bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
 src-tauri/            cœur de l'app en Rust (Tauri) : raccourci global, overlay, barre de menus, réglages
-src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics)
+src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics), stylet des tablettes
 src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/overlay/          calque transparent plein écran + barre d'outils
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images

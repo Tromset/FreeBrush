@@ -84,7 +84,7 @@ body {
   opacity: 1;
 }
 .nav button.active {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
   opacity: 1;
 }
@@ -110,7 +110,7 @@ body {
   width: 10px;
 }
 .content::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-text), transparent 85%);
+  background: rgba(var(--rgb-text), 0.15);
   border-radius: 10px;
   border: 3px solid var(--color-background);
 }
@@ -244,7 +244,7 @@ code {
 }
 .kbd-btn.recording {
   border-color: var(--color-background-ui);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-logo-primary) 35%, transparent);
+  box-shadow: 0 0 0 3px rgba(var(--rgb-logo-primary), 0.35);
   color: var(--color-ink-2);
   font-weight: 500;
   letter-spacing: 0;
@@ -271,7 +271,7 @@ code {
   color: var(--color-ink-2);
 }
 .segmented button.active {
-  background: color-mix(in srgb, var(--color-logo-primary) 80%, transparent);
+  background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
 }
 
@@ -462,7 +462,7 @@ input[type="range"]::-webkit-slider-thumb {
   paint-order: stroke fill;
 }
 .text-preview[data-bg="soft"] {
-  background: color-mix(in srgb, var(--c) 22%, transparent);
+  background: var(--c-soft);
 }
 .text-preview[data-bg="fill"] {
   background: var(--c);
