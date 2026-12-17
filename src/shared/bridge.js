@@ -40,6 +40,8 @@
     'overlay:windows': (list) => fire('windows', list),
     'overlay:pointer': pointer,
     'sticky:frame': (f) => fire('frame', f),
+    'tablet:sample': (t) => fire('tablet', t),
+    'tablet:status': (t) => fire('tabletStatus', t),
   };
   const ready = Promise.all(Object.entries(EVENTS).map(([name, fn]) => T.event.listen(name, (e) => fn(e.payload))));
   window.addEventListener('load', () => ready.then(() => invoke('window_ready')));
@@ -87,5 +89,10 @@
     onWindows: (cb) => on('windows', cb),
     stickyTrack: (wid) => invoke('sticky_track', { wid }),
     onStickyFrame: (cb) => on('frame', cb),
+    // Tablette graphique (macOS) : pression et bout du stylet lus par le cœur, et état
+    // de la tablette (vue depuis le lancement, stylet proche, bout gomme).
+    onTablet: (cb) => on('tablet', cb),
+    getTabletStatus: () => invoke('tablet_status'),
+    onTabletStatus: (cb) => on('tabletStatus', cb),
   };
 })();

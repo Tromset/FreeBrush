@@ -977,9 +977,10 @@ dependencies = [
 
 [[package]]
 name = "freebrush"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "base64 0.22.1",
+ "block2",
  "core-foundation",
  "core-graphics",
  "objc2",

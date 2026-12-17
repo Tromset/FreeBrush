@@ -266,6 +266,7 @@ function renderTextPreview(sizePx = settings.textSize) {
   p.textAlign = settings.textAlign;
   p.opacity = COLORS.clampOpacity(settings.opacity ?? 1);
   p.setProperty('--c', settings.color);
+  p.setProperty('--c-soft', COLORS.withAlpha(settings.color, 0.22));
   p.setProperty('--ink', contrastOf(settings.color));
   p.setProperty('--halo', contrastOf(settings.color));
   p.setProperty('--halo-w', `${Math.max(2, shown * 0.14)}px`);
@@ -364,6 +365,17 @@ api.onSettings((s) => {
   settings = s;
   render();
 });
+
+// Tablette graphique : le cœur signale le premier stylet vu, et son approche.
+function renderTablet(t) {
+  if (!t) return;
+  let text = 'Aucun stylet vu pour l’instant : approche-le de la tablette.';
+  if (t.near) text = t.eraser ? 'Stylet détecté, bout gomme près de la tablette.' : 'Stylet détecté, près de la tablette.';
+  else if (t.seen) text = 'Tablette détectée. Le stylet est loin de la surface.';
+  $('#tablet-state').textContent = text;
+}
+api.onTabletStatus(renderTablet);
+api.getTabletStatus().then(renderTablet, () => {});
 
 Promise.all([api.getSettings(), api.getInfo()]).then(([s, info]) => {
   settings = s;

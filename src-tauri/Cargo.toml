@@ -1,6 +1,6 @@
 [package]
 name = "freebrush"
-version = "1.6.0"
+version = "1.7.0"
 description = "Dessine directement sur ton écran."
 edition = "2021"
 rust-version = "1.77"
@@ -24,6 +24,7 @@ base64 = "0.22"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+block2 = "0.6"
 core-graphics = "0.25"
 core-foundation = "0.10"
 

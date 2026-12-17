@@ -111,6 +111,23 @@ let H = 0;
 // ---------------------------------------------------------------------------
 // Canvas
 // ---------------------------------------------------------------------------
+// Le moteur web de macOS 12 (Safari 15) n'a pas roundRect : sans lui, le rectangle arrondi
+// et les poignées de la sélection levaient une erreur et le dessin s'arrêtait.
+if (typeof CanvasRenderingContext2D.prototype.roundRect !== 'function') {
+  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radius = 0) {
+    if (w < 0) [x, w] = [x + w, -w];
+    if (h < 0) [y, h] = [y + h, -h];
+    const r0 = Array.isArray(radius) ? radius[0] || 0 : radius;
+    const r = Math.max(0, Math.min(Number(r0) || 0, w / 2, h / 2));
+    this.moveTo(x + r, y);
+    this.arcTo(x + w, y, x + w, y + h, r);
+    this.arcTo(x + w, y + h, x, y + h, r);
+    this.arcTo(x, y + h, x, y, r);
+    this.arcTo(x, y, x + w, y, r);
+    this.closePath();
+  };
+}
+
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   W = window.innerWidth;
@@ -132,6 +149,38 @@ window.addEventListener('resize', resize);
 
 const lineWidthOf = (s) => s.size;
 const eraserRadius = () => Math.max(8, state.size * 2);
+
+// Trait de stylet sensible à la pression : chaque point garde son facteur d'épaisseur
+// (w, 1 = épaisseur choisie), et chaque morceau de courbe prend celui de son point.
+const hasPressure = (s) => s.tool === 'pen' && s.points.some((q) => q.w !== undefined);
+const widthAt = (s, q) => lineWidthOf(s) * (q.w ?? 1);
+
+function drawPressurePath(ctx, s) {
+  const pts = s.points;
+  if (pts.length === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, widthAt(s, pts[0]) / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  let from = pts[0];
+  let prevW = widthAt(s, pts[0]);
+  for (let i = 1; i < pts.length; i++) {
+    const q = pts[i];
+    const last = i === pts.length - 1;
+    const to = last ? q : { x: (q.x + pts[i + 1].x) / 2, y: (q.y + pts[i + 1].y) / 2 };
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    if (last) ctx.lineTo(to.x, to.y);
+    else ctx.quadraticCurveTo(q.x, q.y, to.x, to.y);
+    // Moyenne avec le point d'avant : l'épaisseur change sans à-coups.
+    const w = widthAt(s, q);
+    ctx.lineWidth = (prevW + w) / 2;
+    ctx.stroke();
+    prevW = w;
+    from = to;
+  }
+}
 
 function drawSmoothPath(ctx, pts) {
   if (pts.length === 1) {
@@ -177,6 +226,7 @@ function drawFlattened(ctx, s) {
   const T = ctx.getTransform();
   // Pas de cache ici : la flèche en cours de tracé change à chaque mouvement.
   let pts = [s.from, s.to];
+  if (s.tool === 'pen') pts = s.points;
   if (isBox(s)) pts = (s.outline || outlineOf(s)).pts;
   if (s.tool === 'text') {
     const r = textBox(s);
@@ -242,7 +292,8 @@ function fillAndStroke(ctx, s) {
 
 function drawStroke(ctx, s) {
   const heads = s.heads || 'end';
-  const layered = s.tool === 'text' || (s.tool === 'arrow' && heads !== 'none') || hasFill(s);
+  // Les morceaux d'un trait à pression se chevauchent aussi : même calque opaque.
+  const layered = s.tool === 'text' || (s.tool === 'arrow' && heads !== 'none') || hasFill(s) || hasPressure(s);
   if (opacityOf(s) < 1 && layered) return drawFlattened(ctx, s);
   if (s.tool === 'text') return drawText(ctx, s);
   ctx.save();
@@ -255,7 +306,8 @@ function drawStroke(ctx, s) {
 
   switch (s.tool) {
     case 'pen':
-      drawSmoothPath(ctx, s.points);
+      if (hasPressure(s)) drawPressurePath(ctx, s);
+      else drawSmoothPath(ctx, s.points);
       break;
     case 'arrow': {
       // Ligne (sans pointe), flèche, ou double flèche.
@@ -949,7 +1001,8 @@ function transformed(s, M, { k = 1, turn = null } = {}) {
     n.outline = outlineOf(n);
     return n;
   }
-  const n = { ...s, points: s.points && s.points.map((p) => apply(M, p)), from: apply(M, s.from), to: apply(M, s.to) };
+  const moved = (p) => (p.w === undefined ? apply(M, p) : { ...apply(M, p), w: p.w });
+  const n = { ...s, points: s.points && s.points.map(moved), from: apply(M, s.from), to: apply(M, s.to) };
   n.outline = outlineOf(n);
   return n;
 }
@@ -1432,8 +1485,72 @@ function point(e) {
   return { x: e.clientX, y: e.clientY };
 }
 
+// ---------------------------------------------------------------------------
+// Tablette graphique
+// ---------------------------------------------------------------------------
+// Deux sources de pression : le PointerEvent quand le moteur web reconnaît un stylet
+// (pointerType « pen », Windows), sinon les échantillons natifs que le cœur lit sur macOS
+// (le moteur web de macOS présente le stylet comme une souris, sans pression).
+const tablet = {
+  pressure: null, // dernière pression native (0 à 1)
+  at: 0, // moment de cet échantillon
+  eraserTip: false, // le stylet est retourné : son bout gomme est près de la tablette
+  smooth: null, // pression lissée du trait en cours
+};
+const TABLET_FRESH_MS = 200;
+// Réponse du stylet : « douce » épaissit dès qu'on effleure, « ferme » demande d'appuyer.
+const TABLET_CURVES = { soft: 0.55, normal: 1, firm: 1.7 };
+
+api.onTablet((t) => {
+  if (t.kind === 'point') {
+    tablet.pressure = t.pressure;
+    tablet.at = performance.now();
+  } else if (t.kind === 'proximity') {
+    tablet.eraserTip = t.entering && t.eraser;
+    if (!t.entering) tablet.pressure = null;
+    updateCursorStyle();
+  }
+});
+// État de la tablette, envoyé aussi hors du mode dessin : le stylet peut être déjà
+// retourné quand on entre en mode dessin.
+const tabletStatus = (t) => {
+  if (!t) return;
+  tablet.eraserTip = !!t.eraser;
+  if (!t.near) tablet.pressure = null;
+  updateCursorStyle();
+};
+api.onTabletStatus(tabletStatus);
+
+// Pression brute de l'événement (0 à 1), ou null si l'appareil n'en donne pas.
+function rawPressure(e) {
+  if (e.pointerType === 'pen' && e.pressure > 0) return e.pressure;
+  if (tablet.pressure !== null && performance.now() - tablet.at < TABLET_FRESH_MS) return tablet.pressure;
+  return null;
+}
+
+// Facteur d'épaisseur du point (1 = épaisseur choisie, de 0,2 à 1,8), ou undefined sans pression.
+function pressureWidth(e, first = false) {
+  if (settings.tabletPressure === false) return undefined;
+  let p = rawPressure(e);
+  if (p === null) return undefined;
+  // Au premier contact, la tablette n'a souvent pas encore mesuré la pression.
+  if (first && p < 0.05) p = 0.3;
+  tablet.smooth = first || tablet.smooth === null ? p : tablet.smooth * 0.6 + p * 0.4;
+  const c = Math.pow(Math.max(0, Math.min(1, tablet.smooth)), TABLET_CURVES[settings.tabletCurve] || 1);
+  return Math.round((0.2 + 1.6 * c) * 1000) / 1000;
+}
+
+// Le bout gomme du stylet efface, quel que soit l'outil choisi.
+function penErases(e) {
+  if (settings.tabletEraser === false) return false;
+  if (tablet.eraserTip) return true;
+  return !!e && e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+}
+const eraserShown = () => state.tool === 'eraser' || (settings.tabletEraser !== false && tablet.eraserTip);
+
 live.addEventListener('pointerdown', (e) => {
-  if (mode !== 'draw' || e.button !== 0) return;
+  const rubber = mode === 'draw' && !edit && penErases(e);
+  if (mode !== 'draw' || (e.button !== 0 && !rubber)) return;
   const p = point(e);
   pointer = p;
   mods = { shift: e.shiftKey, alt: e.altKey };
@@ -1443,6 +1560,13 @@ live.addEventListener('pointerdown', (e) => {
   if (edit) {
     // Un clic hors de l'éditeur valide le texte en cours.
     commitEditor();
+    return;
+  }
+  if (rubber) {
+    live.setPointerCapture(e.pointerId);
+    erasing = true;
+    erasedThisGesture = false;
+    eraseAt(p);
     return;
   }
   if (startSelectGesture(p, e)) {
@@ -1482,6 +1606,10 @@ live.addEventListener('pointerdown', (e) => {
     from: p,
     to: p,
   };
+  if (current.tool === 'pen') {
+    const w = pressureWidth(e, true);
+    if (w !== undefined) current.points[0] = { ...p, w };
+  }
   if (deselected) current.afterDeselect = true;
   renderLive();
 });
@@ -1505,7 +1633,7 @@ live.addEventListener('pointermove', (e) => {
     redraw();
     return;
   }
-  if (state.tool === 'text') {
+  if (state.tool === 'text' && !erasing) {
     document.body.classList.toggle('over-text', !edit && textAt(pointer) >= 0);
     return;
   }
@@ -1519,7 +1647,9 @@ live.addEventListener('pointermove', (e) => {
     for (const ev of events.length ? events : [e]) {
       const q = point(ev);
       const last = current.points[current.points.length - 1];
-      if (Math.hypot(q.x - last.x, q.y - last.y) >= 1) current.points.push(q);
+      if (Math.hypot(q.x - last.x, q.y - last.y) < 1) continue;
+      const w = pressureWidth(ev);
+      current.points.push(w === undefined ? q : { ...q, w });
     }
   } else {
     current.to = constrain(current.from, pointer, e.shiftKey, current.tool);
@@ -1582,7 +1712,7 @@ live.addEventListener('dblclick', (e) => {
 // Curseur personnalisé
 function moveCursor() {
   let d;
-  if (state.tool === 'eraser') d = eraserRadius() * 2;
+  if (eraserShown()) d = eraserRadius() * 2;
   else d = Math.max(state.size, 6);
   cursorEl.style.width = `${d}px`;
   cursorEl.style.height = `${d}px`;
@@ -1591,9 +1721,10 @@ function moveCursor() {
 
 function updateCursorStyle() {
   cursorEl.className = '';
-  if (state.tool === 'eraser') cursorEl.classList.add('eraser');
+  if (eraserShown()) cursorEl.classList.add('eraser');
   cursorEl.style.setProperty('--cursor-color', state.color);
-  cursorEl.classList.toggle('visible', !overUI && !hoverCur && !['text', 'select', 'mouse'].includes(state.tool));
+  const ring = eraserShown() || !['text', 'select', 'mouse'].includes(state.tool);
+  cursorEl.classList.toggle('visible', !overUI && !hoverCur && ring && state.tool !== 'mouse');
   document.body.classList.toggle('text-tool', state.tool === 'text');
   document.body.classList.toggle('select-tool', state.tool === 'select');
   document.body.classList.toggle('mouse-tool', state.tool === 'mouse');
@@ -1890,6 +2021,7 @@ function styleEditor() {
   editor.style.textDecoration = t.underline ? 'underline' : 'none';
   editor.style.setProperty('--pad', `${pad}px`);
   editor.style.setProperty('--c', state.color);
+  editor.style.setProperty('--c-soft', COLORS.withAlpha(state.color, 0.22));
   editor.style.setProperty('--ink', ink);
   editor.style.setProperty('--halo', contrastOf(state.color));
   editor.style.setProperty('--halo-w', `${Math.max(2, t.size * 0.14)}px`);
@@ -2192,6 +2324,7 @@ function updateTextBar() {
   for (const b of document.querySelectorAll('[data-talign]')) b.classList.toggle('active', b.dataset.talign === t.align);
   for (const b of document.querySelectorAll('[data-tbg]')) b.classList.toggle('active', b.dataset.tbg === t.bg);
   textbar.style.setProperty('--c', state.color);
+  textbar.style.setProperty('--c-soft', COLORS.withAlpha(state.color, 0.22));
   textbar.style.setProperty('--halo', contrastOf(state.color));
   textbar.style.setProperty('--ink', contrastOf(state.color));
 }
@@ -3412,6 +3545,7 @@ api.onMode((m, s, insets, opts) => {
     overUI = false;
     selHintShown = false;
     updateCursorStyle();
+    api.getTabletStatus().then(tabletStatus, () => {});
     if (settings.showHints) {
       const show = { text: showTextHint, select: showSelectHint, mouse: showMouseHint }[state.tool] || showHint;
       show();

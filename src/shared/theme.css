@@ -1,5 +1,14 @@
-/* Jetons de couleur : la structure de Handy, passée au bleu (bleu ciel / marine). */
+/* Jetons de couleur : la structure de Handy, passée au bleu (bleu ciel / marine).
+   Pas de color-mix() : le moteur web de macOS 12 (Safari 15) ne le connaît pas, et une
+   couleur illisible devient transparente (la barre d'outils disparaissait). Les teintes
+   translucides passent par rgba(var(--rgb-…), alpha). */
 :root {
+  --rgb-text: 15, 15, 15;
+  --rgb-background: 251, 251, 251;
+  --rgb-logo-primary: 141, 185, 255;
+  --rgb-mid-gray: 128, 128, 128;
+  --rgb-plum: 28, 42, 72;
+
   --color-text: #0f0f0f;
   --color-background: #fbfbfb;
   --color-logo-primary: #8db9ff;
@@ -12,13 +21,14 @@
 
   --color-background-ui: #2563eb;
   --color-mid-gray: #808080;
-  --color-ink-2: color-mix(in srgb, var(--color-text) 60%, transparent);
+  --color-ink-2: rgba(var(--rgb-text), 0.6);
   --color-ink-3: var(--color-mid-gray);
-  --color-line: color-mix(in srgb, var(--color-mid-gray) 20%, transparent);
-  --color-line-strong: color-mix(in srgb, var(--color-mid-gray) 80%, transparent);
-  --color-wash: color-mix(in srgb, var(--color-mid-gray) 10%, transparent);
-  --color-plum-faint: color-mix(in srgb, var(--color-plum) 22%, transparent);
-  --color-error-wash: color-mix(in srgb, var(--color-error) 12%, var(--color-background));
+  --color-line: rgba(var(--rgb-mid-gray), 0.2);
+  --color-line-strong: rgba(var(--rgb-mid-gray), 0.8);
+  --color-wash: rgba(var(--rgb-mid-gray), 0.1);
+  --color-plum-faint: rgba(var(--rgb-plum), 0.22);
+  /* --color-error à 12 % sur --color-background */
+  --color-error-wash: #f7e1e1;
 
   --font-display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --font-ui: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -41,6 +51,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --rgb-text: 251, 251, 251;
+    --rgb-background: 44, 43, 41;
+    --rgb-logo-primary: 110, 164, 255;
+    --rgb-plum: 251, 251, 251;
     --color-text: #fbfbfb;
     --color-background: #2c2b29;
     --color-logo-primary: #6ea4ff;
@@ -49,7 +63,8 @@
     --color-moss: #86c9a4;
     --color-plum: #fbfbfb;
     --color-wordmark-stroke: #fbfbfb;
-    --color-error-wash: color-mix(in srgb, var(--color-error) 14%, var(--color-background));
+    /* --color-error à 14 % sur --color-background */
+    --color-error-wash: #493533;
   }
 }
 

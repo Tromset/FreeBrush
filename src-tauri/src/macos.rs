@@ -1,5 +1,6 @@
 // Code propre à macOS : liste des fenêtres visibles (mode sticky), capture réduite d'une
-// fenêtre (suivi du défilement) et réglages fins de la fenêtre de dessin.
+// fenêtre (suivi du défilement), réglages fins de la fenêtre de dessin et lecture du
+// stylet des tablettes graphiques.
 //
 // La liste des fenêtres remplace le script JXA de la version Electron : elle est lue
 // directement dans CoreGraphics, sans processus annexe à relancer.
@@ -127,5 +128,109 @@ pub fn float_overlay(ns_window: *mut c_void) {
         let _: () = msg_send![win, setLevel: SCREEN_SAVER_LEVEL];
         let _: () = msg_send![win, setCollectionBehavior: BEHAVIOR];
         let _: () = msg_send![win, setHasShadow: false];
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tablette graphique (Wacom, Huion, XP-Pen, iPad en Sidecar…)
+// ---------------------------------------------------------------------------
+// Le moteur web de macOS donne au stylet un PointerEvent de type « mouse », sans
+// pression. On lit donc les NSEvent de l'app avant qu'ils n'arrivent à la page :
+// pression, inclinaison et bout du stylet (pointe ou gomme).
+
+/// Ce que la tablette vient de signaler.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TabletEvent {
+    /// Pression (0 à 1) et inclinaison (-1 à 1) du stylet, pendant le tracé.
+    Point { pressure: f64, tilt_x: f64, tilt_y: f64 },
+    /// Le stylet approche ou quitte la tablette ; `eraser` : c'est le bout gomme.
+    Proximity { entering: bool, eraser: bool },
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NSPoint {
+    x: f64,
+    y: f64,
+}
+
+unsafe impl objc2::encode::Encode for NSPoint {
+    const ENCODING: objc2::encode::Encoding =
+        objc2::encode::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+}
+
+// NSEventType et NSEventSubtype (AppKit).
+const LEFT_MOUSE_DOWN: usize = 1;
+const LEFT_MOUSE_UP: usize = 2;
+const LEFT_MOUSE_DRAGGED: usize = 6;
+const TABLET_POINT: usize = 23;
+const TABLET_PROXIMITY: usize = 24;
+const SUBTYPE_TABLET_POINT: i16 = 1;
+const SUBTYPE_TABLET_PROXIMITY: i16 = 2;
+const DEVICE_ERASER: usize = 3;
+
+/// Branche un moniteur local d'événements : `on_event` reçoit chaque échantillon du
+/// stylet, sur le fil principal. À appeler une fois, depuis le fil principal.
+pub fn watch_tablet<F: Fn(TabletEvent) + 'static>(on_event: F) {
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    let mask: u64 = [
+        LEFT_MOUSE_DOWN,
+        LEFT_MOUSE_UP,
+        LEFT_MOUSE_DRAGGED,
+        TABLET_POINT,
+        TABLET_PROXIMITY,
+    ]
+    .iter()
+    .fold(0, |m, t| m | (1u64 << t));
+    let handler = RcBlock::new(move |ev: *mut AnyObject| -> *mut AnyObject {
+        if ev.is_null() {
+            return ev;
+        }
+        unsafe {
+            let kind: usize = msg_send![ev, type];
+            // Les clics de souris ordinaires (sous-type 0) ne nous concernent pas. `subtype`
+            // n'est demandé qu'aux événements de souris, seuls à le porter.
+            let subtype: i16 = match kind {
+                TABLET_POINT => SUBTYPE_TABLET_POINT,
+                TABLET_PROXIMITY => SUBTYPE_TABLET_PROXIMITY,
+                _ => msg_send![ev, subtype],
+            };
+            match subtype {
+                SUBTYPE_TABLET_POINT => {
+                    let pressure: f32 = if kind == LEFT_MOUSE_UP {
+                        0.0
+                    } else {
+                        msg_send![ev, pressure]
+                    };
+                    let tilt: NSPoint = msg_send![ev, tilt];
+                    on_event(TabletEvent::Point {
+                        pressure: (pressure as f64).clamp(0.0, 1.0),
+                        tilt_x: tilt.x,
+                        tilt_y: tilt.y,
+                    });
+                }
+                SUBTYPE_TABLET_PROXIMITY => {
+                    let entering: bool = msg_send![ev, isEnteringProximity];
+                    let device: usize = msg_send![ev, pointingDeviceType];
+                    on_event(TabletEvent::Proximity {
+                        entering,
+                        eraser: device == DEVICE_ERASER,
+                    });
+                }
+                _ => {}
+            }
+        }
+        ev
+    });
+    unsafe {
+        // AppKit garde (copie) le bloc : le moniteur vit autant que l'app.
+        let monitor: *mut AnyObject =
+            msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*handler];
+        if monitor.is_null() {
+            eprintln!("[FreeBrush] Tablette : lecture du stylet indisponible.");
+        }
     }
 }
