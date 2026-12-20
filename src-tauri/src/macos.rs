@@ -234,3 +234,214 @@ pub fn watch_tablet<F: Fn(TabletEvent) + 'static>(on_event: F) {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Écran sous le pointeur, lu dans NSScreen
+// ---------------------------------------------------------------------------
+// Les tailles d'écran de tao (pixels du mode d'affichage ÷ échelle) se trompent sur
+// certains Mac : résolution « mise à l'échelle », vieux macOS, écran externe d'une
+// autre densité. La fenêtre de dessin ne couvrait alors qu'une partie de l'écran (le
+// liseré bleu au milieu) et la barre d'outils était bloquée bien au-dessus du Dock.
+// NSScreen donne directement le cadre et la zone utile en points : on s'y fie.
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NSRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+unsafe impl objc2::encode::Encode for NSRect {
+    const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Struct(
+        "CGRect",
+        &[
+            objc2::encode::Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]),
+            objc2::encode::Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]),
+        ],
+    );
+}
+
+/// Écran sous le pointeur.
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenInfo {
+    /// Cadre de l'écran en coordonnées AppKit (origine en bas à gauche de l'écran principal).
+    pub frame: NSRect,
+    /// Origine (en haut à gauche de l'écran principal, comme CoreGraphics) et taille, en points.
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub scale: f64,
+    /// Barre de menus en haut, Dock en bas (0 si masqué), en points.
+    pub top: f64,
+    pub bottom: f64,
+}
+
+fn is_main_thread() -> bool {
+    use objc2::{class, msg_send};
+    unsafe { msg_send![class!(NSThread), isMainThread] }
+}
+
+/// Pointeur en points, origine en haut à gauche de l'écran principal (CoreGraphics,
+/// sûr hors du fil principal).
+pub fn mouse_location() -> Option<(f64, f64)> {
+    use core_graphics::event::CGEvent;
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+    let p = CGEvent::new(source).ok()?.location();
+    Some((p.x, p.y))
+}
+
+/// Lit l'écran sous le pointeur. AppKit veut le fil principal.
+unsafe fn read_screen() -> Option<ScreenInfo> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+    if screens.is_null() {
+        return None;
+    }
+    let count: usize = msg_send![screens, count];
+    if count == 0 {
+        return None;
+    }
+    // L'écran 0 porte la barre de menus : c'est lui qui fixe l'origine des coordonnées.
+    let main: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+    let main_frame: NSRect = msg_send![main, frame];
+    let m: NSPoint = msg_send![class!(NSEvent), mouseLocation];
+    let mut pick = main;
+    for i in 0..count {
+        let s: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+        let f: NSRect = msg_send![s, frame];
+        // Bord haut et droit inclus : le pointeur collé en haut d'un écran y est bien.
+        if m.x >= f.x && m.x <= f.x + f.w && m.y >= f.y && m.y <= f.y + f.h {
+            pick = s;
+            break;
+        }
+    }
+    let frame: NSRect = msg_send![pick, frame];
+    let visible: NSRect = msg_send![pick, visibleFrame];
+    let scale: f64 = msg_send![pick, backingScaleFactor];
+    if !(frame.w > 0.0 && frame.h > 0.0) {
+        return None;
+    }
+    let top = ((frame.y + frame.h) - (visible.y + visible.h)).max(0.0);
+    let bottom = (visible.y - frame.y).max(0.0);
+    Some(ScreenInfo {
+        frame,
+        x: frame.x,
+        y: main_frame.h - (frame.y + frame.h),
+        w: frame.w,
+        h: frame.h,
+        scale: if scale > 0.0 { scale } else { 1.0 },
+        top,
+        bottom,
+    })
+}
+
+/// Écran sous le pointeur, lu sur le fil principal (attente brève si on est ailleurs).
+pub fn screen_under_mouse(app: &tauri::AppHandle) -> Option<ScreenInfo> {
+    if is_main_thread() {
+        return unsafe { read_screen() };
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(unsafe { read_screen() });
+    })
+    .ok()?;
+    rx.recv_timeout(std::time::Duration::from_millis(500)).ok().flatten()
+}
+
+/// Pose la fenêtre de dessin exactement sur le cadre de l'écran (coordonnées AppKit).
+/// Passe outre les conversions d'échelle de tao, qui la laissaient trop petite.
+pub fn cover_screen(app: &tauri::AppHandle, ns_window: *mut c_void, frame: NSRect) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    if ns_window.is_null() {
+        return;
+    }
+    let ptr = ns_window as usize;
+    let apply = move || unsafe {
+        let win = ptr as *mut AnyObject;
+        let _: () = msg_send![win, setFrame: frame, display: true];
+    };
+    if is_main_thread() {
+        apply();
+    } else {
+        let _ = app.run_on_main_thread(apply);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pipette (NSColorSampler)
+// ---------------------------------------------------------------------------
+// Le moteur web de macOS (WebKit) n'a pas l'API EyeDropper de Chromium : depuis le
+// passage à Tauri, la pipette de la palette avait disparu. On prend la loupe du
+// système, celle du sélecteur de couleurs de macOS (10.15 et plus).
+
+/// Niveau de la fenêtre de dessin. Pendant la pipette, on la descend au niveau des
+/// palettes (3) pour que la loupe du système passe bien au-dessus, puis on la remonte.
+pub fn set_overlay_level(ns_window: *mut c_void, picking: bool) {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    if ns_window.is_null() {
+        return;
+    }
+    let level: isize = if picking { 3 } else { 1000 };
+    unsafe {
+        let _: () = msg_send![ns_window as *mut AnyObject, setLevel: level];
+    }
+}
+
+/// Ouvre la loupe de macOS ; `done` reçoit la couleur choisie en sRGB (0 à 255), ou
+/// None si on annule (Échap) ou si le système n'a pas de loupe. Fil principal.
+pub fn pick_color<F: FnOnce(Option<(u8, u8, u8)>) + 'static>(done: F) {
+    use block2::RcBlock;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::{class, msg_send};
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    // Avant macOS 10.15 : pas de loupe système.
+    let Some(cls) = AnyClass::get(c"NSColorSampler") else {
+        return done(None);
+    };
+    let sampler: *mut AnyObject = unsafe { msg_send![cls, new] };
+    if sampler.is_null() {
+        return done(None);
+    }
+    // Le sampler vit jusqu'à la réponse, puis on le relâche (il a été créé par `new`).
+    let keep = Rc::new(Cell::new(sampler as usize));
+    let done = RefCell::new(Some(done));
+    let handler = RcBlock::new(move |color: *mut AnyObject| {
+        let Some(done) = done.borrow_mut().take() else { return };
+        let picked = unsafe {
+            if color.is_null() {
+                None
+            } else {
+                let srgb: *mut AnyObject = msg_send![class!(NSColorSpace), sRGBColorSpace];
+                let c: *mut AnyObject = msg_send![color, colorUsingColorSpace: srgb];
+                if c.is_null() {
+                    None
+                } else {
+                    let to8 = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let r: f64 = msg_send![c, redComponent];
+                    let g: f64 = msg_send![c, greenComponent];
+                    let b: f64 = msg_send![c, blueComponent];
+                    Some((to8(r), to8(g), to8(b)))
+                }
+            }
+        };
+        done(picked);
+        let s = keep.replace(0);
+        if s != 0 {
+            unsafe {
+                let _: () = msg_send![s as *mut AnyObject, release];
+            }
+        }
+    });
+    unsafe {
+        let _: () = msg_send![sampler, showSamplerWithSelectionHandler: &*handler];
+    }
+}

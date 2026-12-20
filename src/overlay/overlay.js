@@ -2719,14 +2719,17 @@ function buildColorPop() {
     $('#cp-harm-kinds').append(b);
   }
 
-  // Pipette (API EyeDropper de Chromium) : prend n'importe quel pixel de l'écran.
+  // Pipette : prend n'importe quel pixel de l'écran. Sur Mac, la loupe du système (le
+  // moteur web de macOS n'a pas l'API EyeDropper) ; ailleurs, celle de Chromium.
   const drop = $('#cp-eyedrop');
   drop.innerHTML = ICONS.pipette;
-  if (!('EyeDropper' in window)) drop.hidden = true;
+  const native = api.platform === 'darwin' && typeof api.pickColor === 'function';
+  if (!native && !('EyeDropper' in window)) drop.hidden = true;
   drop.addEventListener('click', async () => {
     try {
-      const { sRGBHex } = await new window.EyeDropper().open();
-      const c = COLORS.normalize(sRGBHex) || cssToHex(sRGBHex);
+      const hex = native ? await api.pickColor() : (await new window.EyeDropper().open()).sRGBHex;
+      if (!hex) return; // Échap
+      const c = COLORS.normalize(hex) || cssToHex(hex);
       if (c) setFromPopover(c);
     } catch (err) {
       // Échap pendant la pipette : rien à signaler.

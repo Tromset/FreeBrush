@@ -9,6 +9,7 @@ FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.6 et 
 - Le cœur de l'app est en **Rust** avec [Tauri 2](https://tauri.app) : l'app est bien plus légère qu'avec Electron (pas de Chromium embarqué, elle utilise le moteur web de macOS). Elle déclare macOS 12 comme minimum, et la compilation le vérifie.
 - Rust : installe-le une fois avec `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Il sert à compiler l'app (`npm start`, `npm run build`, `freebrush update`).
 - Les pages utilisent le moteur web de macOS, celui de Safari 15 sur Monterey : pas de `color-mix()` ni d'autres nouveautés CSS ou JavaScript qu'il ne connaît pas (sur macOS 12.7.6, `color-mix()` rendait la barre d'outils transparente).
+- La taille de l'écran et la place du Dock sont lues dans `NSScreen`, en points : sur certains Mac (résolution « mise à l'échelle », écran externe), les mesures de Tauri laissaient la fenêtre de dessin trop petite, le liseré bleu au milieu de l'écran et la barre d'outils bloquée loin du Dock.
 - Node.js : prends la version **22 LTS**. Node 24 et plus exige macOS 13.5 et ne s'installe pas sur Monterey.
 
 ## Lancer
@@ -67,7 +68,7 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.7.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.7.1-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -131,7 +132,7 @@ Toutes les couleurs sont rangées dans le bouton palette de la barre (ou `K`) : 
 | Luminosité, saturation | curseurs, la piste montre la plage parcourue                       |
 | Opacité            | 5 à 100 %, pour tous les outils (une flèche ou un texte reste d'un seul tenant) |
 | Hex et RVB         | saisie directe (`#2563EB`, `25E`, ou trois valeurs de 0 à 255)          |
-| Pipette            | prend la couleur de n'importe quel pixel de l'écran                    |
+| Pipette            | prend la couleur de n'importe quel pixel de l'écran (sur Mac, la loupe de macOS ; `Échap` annule) |
 | Avant / après      | la moitié gauche de l'aperçu revient à la couleur d'ouverture          |
 | Harmonies          | opposée, voisines, triade, carré, nuances : calculées depuis la couleur choisie |
 | Récentes           | les 10 dernières couleurs utilisées hors palette                       |
@@ -240,7 +241,7 @@ Option **Garder les dessins en sortant** : après `Échap`, les traits restent a
 bin/free-brush.js     commande terminal (lance l'app en arrière-plan)
 bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
 src-tauri/            cœur de l'app en Rust (Tauri) : raccourci global, overlay, barre de menus, réglages
-src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics), stylet des tablettes
+src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics), stylet des tablettes, écran sous le pointeur (NSScreen), pipette (NSColorSampler)
 src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/overlay/          calque transparent plein écran + barre d'outils
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
