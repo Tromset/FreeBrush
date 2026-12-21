@@ -94,5 +94,7 @@
     onTablet: (cb) => on('tablet', cb),
     getTabletStatus: () => invoke('tablet_status'),
     onTabletStatus: (cb) => on('tabletStatus', cb),
+    // Pipette native (macOS) : « #rrggbb », ou null si on annule.
+    pickColor: () => invoke('pick_color'),
   };
 })();

@@ -224,6 +224,11 @@ fn ensure_overlay(app: &AppHandle) -> Option<WebviewWindow> {
 
 /// Écran sous le pointeur : (origine x, origine y, largeur, hauteur, échelle, marge haute, marge basse), en points.
 fn screen_under_cursor(app: &AppHandle) -> Option<(f64, f64, f64, f64, f64, f64, f64)> {
+    // macOS : NSScreen, juste partout (tao se trompe sur certains Mac, voir macos.rs).
+    #[cfg(target_os = "macos")]
+    if let Some(s) = macos::screen_under_mouse(app) {
+        return Some((s.x, s.y, s.w, s.h, s.scale, s.top, s.bottom));
+    }
     let cursor = app.cursor_position().ok();
     let monitor = cursor
         .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
@@ -267,6 +272,13 @@ fn enter_draw(app: &AppHandle, opts: Value) {
     }
     let _ = ov.set_position(LogicalPosition::new(x, y));
     let _ = ov.set_size(LogicalSize::new(w, h));
+    // Et on recale la fenêtre directement dans AppKit, au point près.
+    #[cfg(target_os = "macos")]
+    if let (Some(s), Ok(ns)) = (macos::screen_under_mouse(app), ov.ns_window()) {
+        if (s.x, s.y) == (x, y) {
+            macos::cover_screen(app, ns, s.frame);
+        }
+    }
     let _ = ov.set_ignore_cursor_events(false);
     send_overlay(
         app,
@@ -393,10 +405,15 @@ fn spawn_pointer_watch(app: AppHandle, gen: u64) {
                 }
                 st.overlay_screen
             };
-            let (Some((ox, oy, scale)), Ok(c)) = (screen, app.cursor_position()) else {
-                continue;
-            };
-            let p = (c.x / scale - ox, c.y / scale - oy);
+            let Some((ox, oy, scale)) = screen else { continue };
+            // macOS : pointeur lu en points, comme l'origine de l'overlay.
+            #[cfg(target_os = "macos")]
+            let pos = macos::mouse_location();
+            #[cfg(not(target_os = "macos"))]
+            let pos = app.cursor_position().ok().map(|c| (c.x / scale, c.y / scale));
+            let Some((cx, cy)) = pos else { continue };
+            let _ = scale;
+            let p = (cx - ox, cy - oy);
             if p != last {
                 last = p;
                 send_overlay(&app, "overlay:pointer", json!({ "x": p.0, "y": p.1 }));
@@ -581,6 +598,36 @@ fn on_tablet(app: &AppHandle, ev: macos::TabletEvent) {
         }
     };
     send_overlay(app, "tablet:sample", payload);
+}
+
+/// Pipette : la loupe de macOS, qui rend « #rrggbb » ou null (Échap, système trop ancien).
+#[tauri::command]
+async fn pick_color(app: AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ns = overlay(&app).and_then(|w| w.ns_window().ok()).map(|p| p as usize).unwrap_or(0);
+        let ok = app.run_on_main_thread(move || {
+            macos::set_overlay_level(ns as *mut std::ffi::c_void, true);
+            macos::pick_color(move |c| {
+                macos::set_overlay_level(ns as *mut std::ffi::c_void, false);
+                let _ = tx.send(c.map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}")));
+            });
+        });
+        if ok.is_err() {
+            return None;
+        }
+        // La loupe reste ouverte tant qu'on n'a pas cliqué : on attend sans bloquer l'app.
+        return tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+            .await
+            .ok()
+            .flatten();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 #[tauri::command]
@@ -1039,6 +1086,7 @@ fn main() {
             overlay_count,
             sticky_track,
             tablet_status,
+            pick_color,
             window_ready,
             log,
         ])
