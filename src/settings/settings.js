@@ -377,6 +377,70 @@ function renderTablet(t) {
 api.onTabletStatus(renderTablet);
 api.getTabletStatus().then(renderTablet, () => {});
 
+// ---------------------------------------------------------------------------
+// Mise à jour : cherchée à l'ouverture de la fenêtre, installée d'un clic
+// ---------------------------------------------------------------------------
+const update = { state: 'idle', info: null }; // idle | checking | latest | available | installing | error
+const updateBtn = $('#update-btn');
+const updateBar = $('#update-bar');
+
+function renderUpdate(state, desc, { title = 'Mise à jour', button = 'Rechercher', manual = false } = {}) {
+  update.state = state;
+  const busy = state === 'checking' || state === 'installing';
+  $('#update-title').textContent = title;
+  $('#update-desc').textContent = desc;
+  $('#update-page').hidden = !manual;
+  $('#update-dot').hidden = !update.info?.available;
+  updateBar.hidden = state !== 'installing';
+  updateBtn.textContent = button;
+  updateBtn.disabled = busy;
+  updateBtn.classList.toggle('primary', !!update.info?.available);
+}
+
+async function checkUpdate() {
+  if (update.state === 'checking' || update.state === 'installing') return;
+  update.info = null;
+  renderUpdate('checking', 'Recherche de la dernière version…');
+  try {
+    const info = await api.checkUpdate();
+    update.info = info;
+    if (!info.available) return renderUpdate('latest', `Tu as la dernière version (${info.current}).`);
+    const mb = (info.size / 1e6).toFixed(1).replace('.', ',');
+    renderUpdate('available', `${mb} Mo. FreeBrush se relance toute seule ; les dessins à l’écran sont effacés.`, {
+      title: `FreeBrush ${info.latest} est disponible`,
+      button: 'Installer',
+    });
+  } catch (err) {
+    renderUpdate('error', String(err), { button: 'Réessayer' });
+  }
+}
+
+async function installUpdate() {
+  const title = `Installation de FreeBrush ${update.info.latest}`;
+  updateBar.firstElementChild.style.width = '0%';
+  renderUpdate('installing', 'Téléchargement…', { title, button: 'Installer' });
+  try {
+    await api.installUpdate();
+  } catch (err) {
+    renderUpdate('error', String(err), { title: 'La mise à jour n’a pas abouti', button: 'Réessayer', manual: true });
+  }
+}
+
+api.onUpdateProgress(({ step, percent }) => {
+  if (update.state !== 'installing') return;
+  updateBar.firstElementChild.style.width = `${percent}%`;
+  $('#update-desc').textContent =
+    step === 'download' ? `Téléchargement… ${percent} %` : step === 'install' ? 'Vérification et installation…' : 'Relance…';
+});
+updateBtn.addEventListener('click', () => (update.info?.available ? installUpdate() : checkUpdate()));
+$('#update-page').addEventListener('click', () => api.openUpdatePage());
+if (isMac) {
+  api.onUpdateCheck(checkUpdate);
+  checkUpdate();
+} else {
+  $('#update-row').hidden = true; // le .dmg des Releases ne sert que sur Mac
+}
+
 Promise.all([api.getSettings(), api.getInfo()]).then(([s, info]) => {
   settings = s;
   render();

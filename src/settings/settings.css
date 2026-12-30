@@ -501,3 +501,38 @@ input[type="range"]::-webkit-slider-thumb {
   cursor: default;
   filter: none;
 }
+
+/* ---------------- Mise à jour ---------------- */
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--color-background-ui);
+}
+.link {
+  border: 0;
+  padding: 0;
+  margin-top: 4px;
+  background: none;
+  font-size: var(--text-small);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+#update-row {
+  position: relative;
+}
+.update-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--color-line);
+}
+.update-bar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--color-background-ui);
+  transition: width 150ms linear;
+}

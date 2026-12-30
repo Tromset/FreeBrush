@@ -22,7 +22,7 @@
         <button data-section="general" class="active"><span data-icon="logo"></span><span>Général</span></button>
         <button data-section="drawing"><span data-icon="palette"></span><span>Dessin</span></button>
         <button data-section="keys"><span data-icon="keyboard"></span><span>Raccourcis</span></button>
-        <button data-section="about"><span data-icon="info"></span><span>À propos</span></button>
+        <button data-section="about"><span data-icon="info"></span><span>À propos</span><i class="nav-dot" id="update-dot" title="Mise à jour disponible" hidden></i></button>
       </nav>
     </aside>
 
@@ -275,6 +275,15 @@
               <div class="wordmark big">FreeBrush</div>
               <div class="desc" id="version"></div>
             </div>
+          </div>
+          <div class="row" id="update-row">
+            <div class="row-text">
+              <div class="label" id="update-title">Mise à jour</div>
+              <div class="desc" id="update-desc" aria-live="polite"></div>
+              <button class="link" id="update-page" hidden>Télécharger à la main</button>
+            </div>
+            <button class="btn" id="update-btn">Rechercher</button>
+            <div class="update-bar" id="update-bar" hidden><i></i></div>
           </div>
           <div class="row">
             <div class="row-text">

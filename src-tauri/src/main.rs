@@ -10,11 +10,13 @@ mod icons;
 #[cfg(target_os = "macos")]
 mod macos;
 mod settings;
+mod update;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use settings::Settings;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::image::Image;
@@ -606,7 +608,10 @@ async fn pick_color(app: AppHandle) -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         let (tx, rx) = std::sync::mpsc::channel();
-        let ns = overlay(&app).and_then(|w| w.ns_window().ok()).map(|p| p as usize).unwrap_or(0);
+        let ns = overlay(&app)
+            .and_then(|w| w.ns_window().ok())
+            .map(|p| p as usize)
+            .unwrap_or(0);
         let ok = app.run_on_main_thread(move || {
             macos::set_overlay_level(ns as *mut std::ffi::c_void, true);
             macos::pick_color(move |c| {
@@ -758,6 +763,7 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item(app, "settings", "Réglages…", true, None)?)?;
+    menu.append(&item(app, "update", "Rechercher une mise à jour…", true, None)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item(app, "quit", "Quitter FreeBrush", true, None)?)?;
     Ok(menu)
@@ -772,6 +778,7 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &item(app, "about", "À propos de FreeBrush", true, None)?,
+            &item(app, "update", "Rechercher une mise à jour…", true, None)?,
             &sep()?,
             &item(app, "prefs", "Réglages…", true, Some("CmdOrCtrl+Comma"))?,
             &sep()?,
@@ -847,6 +854,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         "clear" => clear_drawings(app),
         "settings" | "prefs" => open_settings(app, Some("general")),
         "about" => open_settings(app, Some("about")),
+        // Une page neuve cherche toute seule en s'ouvrant ; une page déjà ouverte est prévenue.
+        "update" => {
+            open_settings(app, Some("about"));
+            let _ = app.emit_to(SETTINGS, "update:check", Value::Null);
+        }
         "drawing" => open_settings(app, Some("drawing")),
         "keys" => open_settings(app, Some("keys")),
         "quit" => app.exit(0),
@@ -926,6 +938,46 @@ fn app_info(app: AppHandle) -> Value {
         "platform": platform(),
         "settingsPath": path.to_string_lossy(),
     })
+}
+
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Value, String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || update::check(&current))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Installe la dernière Release puis quitte : la nouvelle version se relance toute seule.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("Une mise à jour est déjà en cours.".into());
+    }
+    let handle = app.clone();
+    let current = app.package_info().version.to_string();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        update::install(&current, |step, percent| {
+            let _ = handle.emit_to(SETTINGS, "update:progress", json!({ "step": step, "percent": percent }));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    if res.is_ok() {
+        app.exit(0);
+    } else {
+        BUSY.store(false, Ordering::SeqCst);
+    }
+    res
+}
+
+/// Secours : la page de la dernière Release, dans le navigateur.
+#[tauri::command]
+fn update_page() {
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let _ = std::process::Command::new(opener).arg(update::PAGE).spawn();
 }
 
 #[tauri::command]
@@ -1079,6 +1131,9 @@ fn main() {
             shortcut_suspend,
             shortcut_resume,
             app_info,
+            update_check,
+            update_install,
+            update_page,
             draw_toggle,
             overlay_exit,
             overlay_mouse_mode,

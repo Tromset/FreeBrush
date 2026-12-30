@@ -42,6 +42,8 @@
     'sticky:frame': (f) => fire('frame', f),
     'tablet:sample': (t) => fire('tablet', t),
     'tablet:status': (t) => fire('tabletStatus', t),
+    'update:check': () => fire('updateCheck'),
+    'update:progress': (p) => fire('updateProgress', p),
   };
   const ready = Promise.all(Object.entries(EVENTS).map(([name, fn]) => T.event.listen(name, (e) => fn(e.payload))));
   window.addEventListener('load', () => ready.then(() => invoke('window_ready')));
@@ -69,6 +71,14 @@
     onSettings: (cb) => on('settings', cb),
     getInfo: () => invoke('app_info'),
     onSection: (cb) => on('section', cb),
+
+    // Mise à jour depuis la dernière Release GitHub. Les promesses échouent avec un message
+    // prêt à afficher ; après une installation réussie, l'app quitte et se relance.
+    checkUpdate: () => invoke('update_check'),
+    installUpdate: () => invoke('update_install'),
+    openUpdatePage: () => invoke('update_page'),
+    onUpdateCheck: (cb) => on('updateCheck', cb),
+    onUpdateProgress: (cb) => on('updateProgress', cb),
 
     // Enregistrement du raccourci : on libère le raccourci global le temps de la saisie.
     suspendShortcut: () => invoke('shortcut_suspend'),

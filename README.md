@@ -2,6 +2,10 @@
 
 Dessine et annote directement sur ton écran. L'interface reprend la structure de [Handy](https://handy.computer), passée au bleu : bleu ciel `#8db9ff` / marine `#1c2a48`, accent `#2563eb`, fond `#fbfbfb` / `#2c2b29`, barre latérale de 160 px, cartes à bord fin et barre d'outils en « pilule » comme l'overlay d'enregistrement de Handy.
 
+## Installer
+
+Télécharge le `.dmg` depuis le site (dossier `docs/`, voir « Le site » plus bas) ou depuis la [dernière Release](https://github.com/Tromset/FreeBrush/releases/latest), puis glisse FreeBrush dans **Applications**. Ensuite, l'app se met à jour d'un clic (**Réglages → À propos → Installer**).
+
 ## Compatibilité
 
 FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.6 et la 12.7.8, sur Mac Intel et Apple Silicon.
@@ -48,6 +52,16 @@ Quand `/Applications/FreeBrush.app` existe, la commande `freebrush` lance l'app 
 
 ## Mettre à jour
 
+### Depuis l'app
+
+À partir de la 1.8.0, FreeBrush demande à GitHub la dernière Release quand la fenêtre de réglages s'ouvre (ou avec « Rechercher une mise à jour… » dans la barre de menus). Une pastille bleue sur **À propos** signale une nouvelle version ; **Installer** la télécharge, la vérifie, remplace l'app et la relance.
+
+- Seul un `.dmg` universel joint à une Release de ce dépôt est accepté. Son empreinte SHA-256 (donnée par GitHub), sa signature, son identifiant, sa version et le macOS minimum sont contrôlés avant de toucher à l'app installée ; au moindre écart, l'ancienne reste en place.
+- L'app étant signée « ad hoc », macOS peut redemander l'autorisation **Enregistrement de l'écran** (mode sticky) après une mise à jour, et l'autorisation **Gestion des apps** pour remplacer FreeBrush.
+- Le code est dans `src-tauri/src/update.rs`.
+
+### Depuis le code
+
 ```bash
 freebrush update
 ```
@@ -65,10 +79,22 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 
 **La première fois**, la commande `update` n'existe pas encore chez toi : fais une fois `git pull && npm link` dans le dossier FreeBrush, puis `freebrush update`.
 
+## Publier une version
+
+Le site et le bouton de mise à jour lisent la dernière Release : une version n'existe pour eux qu'une fois son `.dmg` en ligne.
+
+1. augmente la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `src-tauri/Cargo.lock` ;
+2. sur un Mac, `freebrush dmg` crée `dist/FreeBrush-<version>-universal.dmg` (pas `--native` : seul l'universel est proposé) ;
+3. sur GitHub, [crée une Release](https://github.com/Tromset/FreeBrush/releases/new) avec le tag `v<version>` et joins-y le `.dmg` sans le renommer.
+
+## Le site
+
+`docs/` est une page statique, sans compilation. Pour la mettre en ligne avec GitHub Pages : **Settings → Pages → Deploy from a branch → `main`, dossier `/docs`**. L'adresse est alors `https://tromset.github.io/FreeBrush/`.
+
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.7.1-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.8.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -240,6 +266,7 @@ bin/free-brush.js     commande terminal (lance l'app en arrière-plan)
 bin/update.js         `freebrush update` : git pull, dépendances, recompilation de l'app
 src-tauri/            cœur de l'app en Rust (Tauri) : raccourci global, overlay, barre de menus, réglages
 src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics), stylet des tablettes, écran sous le pointeur (NSScreen), pipette (NSColorSampler)
+src-tauri/src/update.rs  mise à jour depuis l'app (dernière Release GitHub)
 src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/overlay/          calque transparent plein écran + barre d'outils
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
@@ -247,6 +274,7 @@ src/settings/         fenêtre de réglages
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
 src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
 src/shared/theme.css  jetons de couleur (structure de Handy, DA bleue)
+docs/                 site de téléchargement (GitHub Pages)
 ```
 
 Les réglages sont enregistrés dans `~/Library/Application Support/FreeBrush/settings.json`.
