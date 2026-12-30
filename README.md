@@ -90,7 +90,7 @@ Le workflow compile aussi le `.dmg` de chaque pull request, à télécharger dan
 
 ## Le site
 
-`docs/` est une page statique, sans compilation. Pour la mettre en ligne avec GitHub Pages : **Settings → Pages → Deploy from a branch → `main`, dossier `/docs`**. L'adresse est alors `https://tromset.github.io/FreeBrush/`.
+`docs/` est une page statique, sans compilation, hébergée sur Netlify (réglages dans `netlify.toml`). Son bouton pointe vers `/telecharger` (`netlify/edge-functions/telecharger.js`), qui sert le `.dmg` de la dernière Release depuis le site : une nouvelle version y apparaît en 5 minutes au plus, sans redéployer.
 
 ## Partager FreeBrush (.dmg)
 
@@ -275,7 +275,8 @@ src/settings/         fenêtre de réglages
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
 src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
 src/shared/theme.css  jetons de couleur (structure de Handy, DA bleue)
-docs/                 site de téléchargement (GitHub Pages)
+docs/                 site de téléchargement (Netlify)
+netlify/              /telecharger : sert le .dmg de la dernière Release
 ```
 
 Les réglages sont enregistrés dans `~/Library/Application Support/FreeBrush/settings.json`.

@@ -1,0 +1,11 @@
+# Site de téléchargement : pages statiques de docs/, sans compilation, et /telecharger
+# (netlify/edge-functions/telecharger.js), qui sert le .dmg de la dernière Release.
+[build]
+  publish = "docs"
+  edge_functions = "netlify/edge-functions"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
