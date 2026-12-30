@@ -84,8 +84,9 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 Le site et le bouton de mise à jour lisent la dernière Release : une version n'existe pour eux qu'une fois son `.dmg` en ligne.
 
 1. augmente la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `src-tauri/Cargo.lock` ;
-2. sur un Mac, `freebrush dmg` crée `dist/FreeBrush-<version>-universal.dmg` (pas `--native` : seul l'universel est proposé) ;
-3. sur GitHub, [crée une Release](https://github.com/Tromset/FreeBrush/releases/new) avec le tag `v<version>` et joins-y le `.dmg` sans le renommer.
+2. fusionne sur `main` : le workflow `.github/workflows/dmg.yml` compile le `.dmg` universel sur un Mac de GitHub et crée la Release `v<version>`. Si elle existe déjà, rien n'est publié.
+
+Le workflow compile aussi le `.dmg` de chaque pull request, à télécharger dans les artefacts du run. À la main : onglet **Actions → DMG macOS → Run workflow**, ou `freebrush dmg` sur un Mac puis [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) avec le `.dmg` joint sans le renommer (pas `--native` : seul l'universel est proposé).
 
 ## Le site
 
