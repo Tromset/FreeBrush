@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FreeBrush : dessine sur ton écran</title>
+    <meta
+      name="description"
+      content="FreeBrush dessine et annote par-dessus toutes les fenêtres de ton Mac. Gratuit, 5 Mo, macOS 12 et plus."
+    />
+    <meta name="theme-color" content="#fbfbfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#2c2b29" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="stylesheet" href="site.css" />
+  </head>
+  <body>
+    <div class="hero" id="hero">
+      <canvas id="canvas" aria-hidden="true"></canvas>
+
+      <header>
+        <a class="brand" href="./">
+          <img src="icon.png" alt="" width="34" height="34" />
+          <span>FreeBrush</span>
+        </a>
+        <a class="quiet" href="https://github.com/Tromset/FreeBrush">Code source</a>
+      </header>
+
+      <main class="pitch">
+        <h1>
+          Dessine sur
+          <span class="mark"
+            >ton écran<svg viewBox="0 0 300 24" preserveAspectRatio="none" aria-hidden="true">
+              <path pathLength="1" d="M4 15C52 7 98 6 142 10s96 7 154-3" /></svg
+          ></span>
+        </h1>
+        <p class="lead">
+          FreeBrush pose un calque par-dessus toutes tes fenêtres. Entoure, flèche, écris, puis reprends ton travail.
+        </p>
+        <a class="download" id="download" href="https://github.com/Tromset/FreeBrush/releases/latest">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16" /></svg>
+          <span id="download-label">Télécharger pour Mac</span>
+        </a>
+        <p class="meta" id="meta">macOS 12 et plus, Apple Silicon et Intel</p>
+      </main>
+
+      <div class="demo" id="demo">
+        <p>Essaie ici : dessine sur cette page.</p>
+        <div class="bar" role="toolbar" aria-label="Outils de dessin">
+          <button data-tool="pen" aria-pressed="true" title="Stylo">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zM15 5l4 4"
+              />
+            </svg>
+          </button>
+          <button data-tool="arrow" aria-pressed="false" title="Flèche">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10" /></svg>
+          </button>
+          <button data-tool="ellipse" aria-pressed="false" title="Ellipse">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /></svg>
+          </button>
+          <i></i>
+          <button class="color" data-color="#2563eb" aria-pressed="true" title="Bleu"></button>
+          <button class="color" data-color="#dc2626" aria-pressed="false" title="Rouge"></button>
+          <button class="color" data-color="#d97706" aria-pressed="false" title="Orange"></button>
+          <button class="color" data-color="#2f7d5b" aria-pressed="false" title="Vert"></button>
+          <i></i>
+          <button id="clear" title="Tout effacer">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <section>
+      <h2>Installer</h2>
+      <ol class="steps">
+        <li><b>Ouvre le .dmg</b> téléchargé et glisse FreeBrush dans <b>Applications</b>.</li>
+        <li><b>Lance FreeBrush.</b> macOS bloque la première ouverture : l’app n’a pas de certificat Apple payant.</li>
+        <li>
+          <b>Autorise-la</b> dans Réglages Système → Confidentialité et sécurité → <b>Ouvrir quand même</b>. Sur macOS
+          12 : Préférences Système → Sécurité et confidentialité → Général.
+        </li>
+        <li>Appuie sur <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>D</kbd> et dessine. <kbd>Échap</kbd> pour sortir.</li>
+      </ol>
+      <details>
+        <summary>macOS dit que l’app est « endommagée »</summary>
+        <p>Ouvre le Terminal, colle cette ligne, puis relance FreeBrush. C’est à faire une seule fois.</p>
+        <pre><code>xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
+      </details>
+    </section>
+
+    <section>
+      <h2>Rester à jour</h2>
+      <p>
+        À partir de la version 1.8, FreeBrush cherche les nouveautés quand tu ouvres ses réglages. Dans
+        <b>À propos</b>, clique sur <b>Installer</b> : elle télécharge la nouvelle version, la vérifie et se relance.
+      </p>
+      <p>Tu as une version plus ancienne ? Télécharge la dernière ici et remplace l’app dans Applications.</p>
+    </section>
+
+    <footer>
+      <a href="https://github.com/Tromset/FreeBrush/releases">Toutes les versions</a>
+      <a href="https://github.com/Tromset/FreeBrush#readme">Mode d’emploi</a>
+      <a href="https://github.com/Tromset/FreeBrush/issues">Signaler un problème</a>
+    </footer>
+
+    <script src="site.js"></script>
+  </body>
+</html>
