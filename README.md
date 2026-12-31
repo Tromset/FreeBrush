@@ -102,7 +102,7 @@ Comme l'app, le site doit marcher dans Safari 15, et sans animation quand « Ré
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.9.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.9.1-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 

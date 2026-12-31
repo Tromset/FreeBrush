@@ -626,6 +626,20 @@ async fn page_access(bundle: String, ask: bool) -> &'static str {
     }
 }
 
+/// Script sans réponse, assez rapide pour suivre une molette.
+#[tauri::command]
+async fn page_send(bundle: String, index: u32, js: String) {
+    #[cfg(target_os = "macos")]
+    if let Some(b) = pages::Browser::of(&bundle) {
+        let status = macos::send_script(&bundle, b.chromium, index, &js);
+        if status != 0 {
+            eprintln!("[FreeBrush] Sticky : molette non transmise à {bundle} ({status}).");
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (bundle, index, js);
+}
+
 #[tauri::command]
 async fn page_run(app: AppHandle, bundle: String, frame: [f64; 4], js: String, strict: bool) -> Value {
     let name = bundle.clone();
@@ -1298,6 +1312,7 @@ fn main() {
             overlay_scroll,
             page_access,
             page_run,
+            page_send,
             page_clear,
             tablet_status,
             pick_color,

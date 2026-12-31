@@ -3320,12 +3320,14 @@ function stickyChanged() {
 }
 
 // Molette en mode dessin avec Sticky : l'overlay s'efface sous le pointeur le temps que la
-// page défile, puis reprend la main dès que la souris bouge. L'outil ne change pas.
+// page défile, puis reprend la main dès que la souris bouge. L'outil ne change pas. Ce que
+// l'overlay reçoit quand même est rendu à la page du navigateur (wheelToPage).
 let scrollAsked = 0;
 live.addEventListener(
   'wheel',
-  () => {
-    if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy()) return;
+  (e) => {
+    if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy() || e.ctrlKey) return;
+    wheelToPage(e);
     if (Date.now() - scrollAsked < 60) return;
     scrollAsked = Date.now();
     cursorEl.classList.remove('visible');

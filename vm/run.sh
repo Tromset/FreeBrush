@@ -21,6 +21,7 @@ print('<!doctype html><title>Essai</title><body style="font:20px sans-serif;marg
 PY
 FB=/Applications/FreeBrush.app/Contents/MacOS/FreeBrush
 shot(){ screencapture -x "$O/$1.png"; }
+rm -rf "$O/essai.txt"; seq 1 400 > "$O/essai.txt"
 Q='JSON.stringify({y:Math.round(scrollY),n:document.querySelectorAll("freebrush-layer canvas").length+(window.__freebrushPage?100:0),top:(e=>e&&Math.round(e.getBoundingClientRect().top))((document.querySelector("freebrush-layer")||{shadowRoot:null}).shadowRoot?.querySelector("canvas")||document.querySelector("freebrush-layer canvas"))})'
 essai(){ # navigateur, préfixe
  js(){ if [ "$1" = Safari ]; then osascript -e "tell application \"Safari\" to do JavaScript \"${Q//\"/\\\"}\" in current tab of front window"; else osascript -e "tell application \"Google Chrome\" to execute active tab of front window javascript \"${Q//\"/\\\"}\""; fi 2>&1; }
@@ -42,4 +43,8 @@ C=$!; sleep 7; essai "Google Chrome" chrome; kill $C; sleep 2
 defaults write com.apple.Safari AllowJavaScriptFromAppleEvents -bool true; defaults write com.apple.Safari IncludeDevelopMenu -bool true
 defaults write -g WebKitDeveloperExtras -bool true
 open -a Safari "file://$O/essai.html"; sleep 8; essai Safari safari
+osascript -e 'tell application "Safari" to quit'; open -a TextEdit "$O/essai.txt"; sleep 4
+osascript -e 'tell application "TextEdit" to set bounds of front window to {60, 60, 960, 720}'; "$ev" move 500 400
+pos(){ echo "[textedit] $1 : $(osascript -e 'tell application "System Events" to tell process "TextEdit" to get value of scroll bar 1 of scroll area 1 of window 1' 2>&1)"; }
+pos départ; "$FB" draw; sleep 2; "$ev" drag 300 350 600 420; sleep 1.5; "$ev" wheel 5 60; sleep 1.5; pos "5 crans"; "$ev" pad 40; sleep 1.5; pos "geste"; "$ev" pad 40; sleep .2; "$ev" pad 40; sleep 1.5; pos "deux gestes"; shot textedit
 echo "--- journal de l'app"; cat "$O/app.log"; rm -rf "$O/profil" "$ev"

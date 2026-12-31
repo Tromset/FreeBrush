@@ -226,6 +226,21 @@ struct AEDesc {
 extern "C" {
     fn AECreateDesc(kind: u32, data: *const c_void, size: isize, out: *mut AEDesc) -> i16;
     fn AEDisposeDesc(desc: *mut AEDesc) -> i16;
+    fn AEPutParamPtr(event: *mut AEDesc, key: u32, kind: u32, data: *const c_void, size: isize) -> i16;
+    fn AEBuildAppleEvent(
+        class: u32,
+        id: u32,
+        address_kind: u32,
+        address: *const c_void,
+        address_size: isize,
+        return_id: i16,
+        transaction: i32,
+        out: *mut AEDesc,
+        error: *mut c_void,
+        format: *const std::ffi::c_char,
+        ...
+    ) -> i32;
+    fn AESendMessage(event: *const AEDesc, reply: *mut AEDesc, mode: i32, timeout: isize) -> i32;
     fn AEDeterminePermissionToAutomateTarget(target: *const AEDesc, class: u32, id: u32, ask: u8) -> i32;
 }
 
@@ -251,6 +266,57 @@ pub fn automation_access(bundle: &str, ask: bool) -> &'static str {
         -1744 => "ask",
         -1743 => "denied",
         _ => "gone",
+    }
+}
+
+/// Envoie `js` à l'onglet affiché par la fenêtre `index` du navigateur (1 = devant), sans
+/// attendre : le même événement que « execute … javascript » en AppleScript, sans lancer
+/// osascript. Il faut l'accord Automatisation. Rend 0 si l'événement est parti.
+pub fn send_script(bundle: &str, chromium: bool, index: u32, js: &str) -> i32 {
+    const fn code(s: &[u8; 4]) -> u32 {
+        u32::from_be_bytes(*s)
+    }
+    const AUTO_RETURN_ID: i16 = -1;
+    const NO_REPLY: i32 = 1;
+    let (class, id, object, tab, script) = if chromium {
+        (code(b"CrSu"), code(b"ExJa"), "----", "acTa", code(b"JvSc"))
+    } else {
+        (code(b"sfri"), code(b"dojs"), "dcnm", "cTab", code(b"----"))
+    };
+    let format = format!(
+        "'{object}':'obj '{{form:enum('prop'),want:type('prop'),seld:type('{tab}'),\
+         from:'obj '{{form:enum('indx'),want:type('cwin'),seld:{index},from:'null'()}}}}"
+    );
+    let Ok(format) = std::ffi::CString::new(format) else {
+        return -1;
+    };
+    let empty = || AEDesc {
+        kind: code(b"null"),
+        data: std::ptr::null_mut(),
+    };
+    let (mut event, mut reply) = (empty(), empty());
+    unsafe {
+        let mut status = AEBuildAppleEvent(
+            class,
+            id,
+            code(b"bund"),
+            bundle.as_ptr() as _,
+            bundle.len() as isize,
+            AUTO_RETURN_ID,
+            0,
+            &mut event,
+            std::ptr::null_mut(),
+            format.as_ptr(),
+        );
+        if status == 0 {
+            status = AEPutParamPtr(&mut event, script, code(b"utf8"), js.as_ptr() as _, js.len() as isize) as i32;
+        }
+        if status == 0 {
+            status = AESendMessage(&event, &mut reply, NO_REPLY, 60);
+        }
+        AEDisposeDesc(&mut event);
+        AEDisposeDesc(&mut reply);
+        status
     }
 }
 

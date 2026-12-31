@@ -110,6 +110,8 @@
     // Navigateurs : exécute un script dans l'onglet affiché par la fenêtre à ce cadre.
     // Répond ce que rend le script, ou { error: 'js-off' | 'denied' | 'window' | 'other' }.
     pageRun: (bundle, frame, js, strict) => invoke('page_run', { bundle, frame, js, strict }),
+    // Le même, sans attendre de réponse : dans la fenêtre de rang `index` (1 = devant).
+    pageSend: (bundle, index, js) => invoke('page_send', { bundle, index, js }),
     // « ok », « ask » (macOS poserait la question), « denied » ou « gone ».
     pageAccess: (bundle, ask) => invoke('page_access', { bundle, ask }),
     pageClear: () => invoke('page_clear'),

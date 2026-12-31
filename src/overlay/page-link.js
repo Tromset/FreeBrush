@@ -304,6 +304,41 @@ async function primePage() {
   if ((await pageAccess(win)) === 'ok') requestPageSync(win.id);
 }
 
+// Molette sur l'overlay. macOS lui laisse le premier cran d'une souris et, sur un trackpad,
+// le geste entier, même une fois qu'il laisse passer les clics : la page n'en voit rien.
+// Tout ce que l'overlay reçoit est donc rendu à la page par son module.
+const wheelDue = { win: null, x: 0, y: 0, dx: 0, dy: 0, frame: 0 };
+function wheelToPage(e) {
+  const at = { x: e.clientX, y: e.clientY };
+  const win = windowAt(at);
+  if (!win || !win.browser || !link.allowed.has(win.bundle)) return;
+  if (wheelDue.win !== win.id) Object.assign(wheelDue, { win: win.id, dx: 0, dy: 0 });
+  wheelDue.x = at.x - win.x;
+  wheelDue.y = at.y - win.y;
+  wheelDue.dx += e.deltaX;
+  wheelDue.dy += e.deltaY;
+  if (!wheelDue.frame) wheelDue.frame = requestAnimationFrame(flushWheel);
+}
+function flushWheel() {
+  wheelDue.frame = 0;
+  const win = winById.get(wheelDue.win);
+  const { x, y, dx, dy } = wheelDue;
+  wheelDue.dx = wheelDue.dy = 0;
+  if (!win || (!dx && !dy)) return;
+  const request = {
+    win: { w: win.w, h: win.h },
+    scale: window.devicePixelRatio || 1,
+    chromium: win.browser.chromium,
+    sidebar: win.browser.sidebar,
+    frame: [win.sx, win.sy],
+    at: [x, y],
+    by: [dx, dy],
+  };
+  // Rang de la fenêtre parmi celles du navigateur, de l'avant vers l'arrière.
+  const index = windows.filter((w) => w.bundle === win.bundle).indexOf(win) + 1;
+  api.pageSend(win.bundle, index, `window.__freebrushPage&&window.__freebrushPage.scroll&&window.__freebrushPage.scroll(${JSON.stringify(request)});''`);
+}
+
 // Suivi régulier : défilement, onglet changé, page rechargée.
 function pollPages() {
   if (Date.now() < link.next || link.busy) return;

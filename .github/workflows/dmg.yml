@@ -11,7 +11,16 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - run: bash vm/run.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin && npm test && bash scripts/build-mac.sh --dmg --universal && mkdir -p vm-out && cp dist/*.dmg vm-out/
+      - run: APP_SRC="$(ls -d dist/*/FreeBrush.app | head -1)" bash vm/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
