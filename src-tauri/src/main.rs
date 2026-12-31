@@ -9,12 +9,14 @@
 mod icons;
 #[cfg(target_os = "macos")]
 mod macos;
+mod pages;
 mod settings;
 mod update;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use settings::Settings;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -52,6 +54,8 @@ pub struct WinInfo {
     pub h: f64,
     pub app: String,
     pub title: String,
+    /// Identifiant de l'app (« com.apple.Safari »).
+    pub bundle: String,
 }
 
 struct Inner {
@@ -76,6 +80,9 @@ struct Inner {
     watching: bool,
     pointer_gen: u64,
     track_gen: u64,
+    scroll_gen: u64,
+    /// Pages qui ont reçu des dessins : (navigateur, adresse), à nettoyer en quittant.
+    pages: HashSet<(String, String)>,
     tablet: TabletState,
 }
 
@@ -477,20 +484,166 @@ fn update_window_watch(app: &AppHandle) {
     }
 }
 
-// Fenêtres en coordonnées de l'overlay (qui couvre l'écran du dessin).
+// Fenêtres en coordonnées de l'overlay (qui couvre l'écran du dessin) ; sx, sy : la même
+// position en coordonnées de l'écran, celles des navigateurs.
+fn windows_value(app: &AppHandle) -> Option<Value> {
+    let st = state(app);
+    let (ox, oy, _) = st.overlay_screen?;
+    Some(Value::Array(
+        st.windows
+            .iter()
+            .map(|w| {
+                json!({
+                    "id": w.id, "x": w.x - ox, "y": w.y - oy, "w": w.w, "h": w.h, "sx": w.x, "sy": w.y,
+                    "app": w.app, "title": w.title, "bundle": w.bundle,
+                    "browser": pages::Browser::of(&w.bundle),
+                })
+            })
+            .collect(),
+    ))
+}
+
 fn send_windows(app: &AppHandle) {
-    let (list, origin) = {
-        let st = state(app);
-        (st.windows.clone(), st.overlay_screen)
-    };
-    let Some((ox, oy, _)) = origin else { return };
-    let list: Vec<Value> = list
-        .into_iter()
-        .map(
-            |w| json!({ "id": w.id, "x": w.x - ox, "y": w.y - oy, "w": w.w, "h": w.h, "app": w.app, "title": w.title }),
-        )
-        .collect();
-    send_overlay(app, "overlay:windows", Value::Array(list));
+    if let Some(list) = windows_value(app) {
+        send_overlay(app, "overlay:windows", list);
+    }
+}
+
+/// Fenêtre sous un point de l'overlay, telle que macOS la donnerait à un clic, avec la
+/// liste des fenêtres du même instant.
+#[tauri::command]
+async fn sticky_hit(app: AppHandle, x: f64, y: f64) -> Option<Value> {
+    #[cfg(target_os = "macos")]
+    {
+        let (ox, oy, _) = state(&app).overlay_screen?;
+        let ns = overlay(&app)
+            .and_then(|w| w.ns_window().ok())
+            .map(|p| p as usize)
+            .unwrap_or(0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(macos::window_at(x + ox, y + oy, ns as *mut std::ffi::c_void));
+        })
+        .ok()?;
+        let id = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_millis(500)).ok())
+            .await
+            .ok()
+            .flatten()?;
+        state(&app).windows = macos::window_list();
+        let windows = windows_value(&app)?;
+        Some(json!({ "id": id, "desktop": macos::is_backdrop(id), "windows": windows }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, x, y);
+        None
+    }
+}
+
+#[tauri::command]
+fn screen_access(ask: bool) -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::screen_access(ask);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = ask;
+        false
+    }
+}
+
+/// Molette en mode dessin (sticky) : les clics et la molette traversent l'overlay le temps
+/// que l'app dessous défile. L'overlay reprend la main dès que le pointeur bouge, ou après
+/// un moment sans défilement.
+#[tauri::command]
+fn overlay_scroll(app: AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        const IDLE_MS: u64 = 900;
+        const SETTLE_MS: u64 = 160;
+        let Some(ov) = overlay(&app) else { return };
+        let gen = {
+            let mut st = state(&app);
+            if st.mode != Mode::Draw || st.mouse_mode {
+                return;
+            }
+            st.scroll_gen += 1;
+            st.scroll_gen
+        };
+        let _ = ov.set_ignore_cursor_events(true);
+        let asked = macos::now_ms();
+        std::thread::spawn(move || {
+            let mut at = macos::mouse_location();
+            let mut seen = asked;
+            loop {
+                std::thread::sleep(Duration::from_millis(25));
+                {
+                    let st = state(&app);
+                    // Une demande plus récente, un autre mode : à eux de décider.
+                    if st.scroll_gen != gen || st.mode != Mode::Draw || st.mouse_mode {
+                        return;
+                    }
+                }
+                let last = macos::last_scroll().max(asked);
+                if last != seen {
+                    seen = last;
+                    at = macos::mouse_location();
+                }
+                let quiet = macos::now_ms().saturating_sub(last);
+                let moved = match (at, macos::mouse_location()) {
+                    (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) > 5.0,
+                    _ => false,
+                };
+                if quiet > IDLE_MS || (moved && quiet > SETTLE_MS) {
+                    break;
+                }
+            }
+            let _ = ov.set_ignore_cursor_events(false);
+            send_overlay(&app, "overlay:scrolled", Value::Null);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+// ---------------------------------------------------------------------------
+// Mode sticky dans un navigateur : le dessin entre dans la page (voir pages.rs)
+// ---------------------------------------------------------------------------
+#[tauri::command]
+async fn page_access(bundle: String, ask: bool) -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        if pages::Browser::of(&bundle).is_none() {
+            return "gone";
+        }
+        return tauri::async_runtime::spawn_blocking(move || macos::automation_access(&bundle, ask))
+            .await
+            .unwrap_or("gone");
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (bundle, ask);
+        "gone"
+    }
+}
+
+#[tauri::command]
+async fn page_run(app: AppHandle, bundle: String, frame: [f64; 4], js: String, strict: bool) -> Value {
+    let name = bundle.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || pages::run(&bundle, frame, &js, strict))
+        .await
+        .unwrap_or_else(|e| pages::error("other", &e.to_string()));
+    let filled = res["items"].as_array().is_some_and(|i| !i.is_empty());
+    if let (true, Some(key)) = (filled, res["key"].as_str()) {
+        state(&app).pages.insert((name, key.to_string()));
+    }
+    res
+}
+
+/// Retire les dessins de toutes les pages qui en ont reçu, même dans un onglet caché.
+#[tauri::command]
+async fn page_clear(app: AppHandle) {
+    let pages = std::mem::take(&mut state(&app).pages);
+    let _ = tauri::async_runtime::spawn_blocking(move || pages::clear(&pages)).await;
 }
 
 /// Suit le défilement d'une fenêtre : toutes les 70 ms, une image réduite à 32 colonnes
@@ -1140,6 +1293,12 @@ fn main() {
             overlay_through,
             overlay_count,
             sticky_track,
+            sticky_hit,
+            screen_access,
+            overlay_scroll,
+            page_access,
+            page_run,
+            page_clear,
             tablet_status,
             pick_color,
             window_ready,
@@ -1171,6 +1330,8 @@ fn main() {
                 watching: false,
                 pointer_gen: 0,
                 track_gen: 0,
+                scroll_gen: 0,
+                pages: HashSet::new(),
                 tablet: TabletState::default(),
             })));
             apply_theme(&handle);
@@ -1195,6 +1356,7 @@ fn main() {
             {
                 let app = handle.clone();
                 macos::watch_tablet(move |ev| on_tablet(&app, ev));
+                macos::watch_scroll();
             }
 
             ensure_overlay(&handle);
@@ -1216,6 +1378,10 @@ fn main() {
                 st.watch_gen += 1;
                 st.track_gen += 1;
                 st.pointer_gen += 1;
+                let pages = std::mem::take(&mut st.pages);
+                drop(st);
+                // Sans l'app, plus personne ne pourrait effacer ces dessins.
+                pages::clear(&pages);
             }
         }
         _ => {

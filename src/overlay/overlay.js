@@ -113,19 +113,20 @@ let H = 0;
 // ---------------------------------------------------------------------------
 // Le moteur web de macOS 12 (Safari 15) n'a pas roundRect : sans lui, le rectangle arrondi
 // et les poignées de la sélection levaient une erreur et le dessin s'arrêtait.
+function roundRectPath(x, y, w, h, radius = 0) {
+  if (w < 0) [x, w] = [x + w, -w];
+  if (h < 0) [y, h] = [y + h, -h];
+  const r0 = Array.isArray(radius) ? radius[0] || 0 : radius;
+  const r = Math.max(0, Math.min(Number(r0) || 0, w / 2, h / 2));
+  this.moveTo(x + r, y);
+  this.arcTo(x + w, y, x + w, y + h, r);
+  this.arcTo(x + w, y + h, x, y + h, r);
+  this.arcTo(x, y + h, x, y, r);
+  this.arcTo(x, y, x + w, y, r);
+  this.closePath();
+}
 if (typeof CanvasRenderingContext2D.prototype.roundRect !== 'function') {
-  CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, radius = 0) {
-    if (w < 0) [x, w] = [x + w, -w];
-    if (h < 0) [y, h] = [y + h, -h];
-    const r0 = Array.isArray(radius) ? radius[0] || 0 : radius;
-    const r = Math.max(0, Math.min(Number(r0) || 0, w / 2, h / 2));
-    this.moveTo(x + r, y);
-    this.arcTo(x + w, y, x + w, y + h, r);
-    this.arcTo(x + w, y + h, x, y + h, r);
-    this.arcTo(x, y + h, x, y, r);
-    this.arcTo(x, y, x + w, y, r);
-    this.closePath();
-  };
+  CanvasRenderingContext2D.prototype.roundRect = roundRectPath;
 }
 
 function resize() {
@@ -472,7 +473,7 @@ function redraw() {
     if (!s.pin) {
       flush();
       drawStroke(bctx, s);
-    } else if (shown(s)) {
+    } else if (shown(s) && !(onPage(s) && paintedByPage(s))) {
       if (s.pin.wid !== runWid) flush();
       runWid = s.pin.wid;
       run.push(s);
@@ -504,6 +505,8 @@ function commit() {
   renderLive();
   api.reportCount(strokes.length, strokes.filter((s) => s.pin).length);
   if (stickyTimer || strokes.some((s) => s.pin)) stickyChanged();
+  if (strokes.some(onPage)) requestPageSync();
+  else clearPages();
   updateBar();
 }
 
@@ -1045,6 +1048,11 @@ function setSelection(ids) {
   selected = next;
   selAngle = frameAngleFor(selItems());
   selectionChanged();
+  // La page cache les dessins sélectionnés : l'overlay les montre pendant la retouche.
+  if (strokes.some(onPage)) {
+    redraw();
+    requestPageSync();
+  }
 }
 
 function toggleSelected(id) {
@@ -1627,7 +1635,10 @@ live.addEventListener('pointermove', (e) => {
     const dx = pointer.x - drag.start.x;
     const dy = pointer.y - drag.start.y;
     if (!drag.snap && Math.hypot(dx, dy) < 4) return;
-    if (!drag.snap) drag.snap = strokes.slice();
+    if (!drag.snap) {
+      drag.snap = strokes.slice();
+      if (onPage(drag.orig)) requestPageSync(drag.orig.pin.wid);
+    }
     const o = drag.orig;
     strokes[drag.index] = { ...o, x: o.x + dx, y: o.y + dy, layout: o.layout };
     redraw();
@@ -1971,6 +1982,7 @@ function setState(patch, { persist = true } = {}) {
       api.setMouseMode(state.tool === 'mouse');
       // Le clic qui a choisi le mode souris vient de la barre : elle doit rester cliquable.
       if (state.tool === 'mouse' && overBar) api.setPointerThrough(false);
+      else if (prevTool === 'mouse') requestPageSync(); // la page a pu défiler
     }
   }
   if (state.tool !== 'mouse') lastDrawTool = state.tool;
@@ -2065,6 +2077,7 @@ function openEditor(p, index = -1, initial = '') {
     strokes = strokes.filter((_, j) => j !== index);
     redraw();
     edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap };
+    if (onPage(s)) requestPageSync(s.pin.wid);
     editor.textContent = s.text;
   } else {
     // Le clic tombe au milieu de la première ligne.
@@ -2942,13 +2955,12 @@ function buildShapePop() {
 // ---------------------------------------------------------------------------
 // Mode sticky (bouton éclaboussure, touche S) : chaque nouveau dessin s'accroche à la
 // fenêtre qui est dessous, à l'endroit précis de sa page.
-//   · le process principal envoie la liste des fenêtres visibles (de l'avant vers
-//     l'arrière) : un dessin suit sa fenêtre quand elle bouge, disparaît quand elle est
-//     cachée, réduite ou sur un autre bureau, et passe sous les fenêtres placées devant ;
-//   · le titre de la fenêtre (l'onglet actif d'un navigateur) est retenu : changer
-//     d'onglet ou de vidéo cache le dessin, revenir le fait réapparaître ;
-//   · la fenêtre au premier plan qui porte des dessins est filmée en continu : son
-//     défilement est mesuré image par image (scroll-match.js) et les dessins suivent.
+//   · la fenêtre est celle que macOS donnerait au clic (stickyHit), pas seulement la
+//     première de la liste : une fenêtre invisible posée devant ne compte plus ;
+//   · dans un navigateur, le dessin est remis à la page elle-même (page-link.js) ;
+//   · ailleurs, l'overlay garde le dessin. Il suit la fenêtre, passe sous celles de devant,
+//     se cache quand le titre change, et son défilement est mesuré image par image
+//     (scroll-match.js) pour la fenêtre au premier plan qui porte des dessins.
 // Les dessins accrochés sont stockés à leur place actuelle à l'écran : on les décale
 // quand la fenêtre bouge ou défile, ce qui garde la sélection, la gomme, l'annulation…
 // ---------------------------------------------------------------------------
@@ -2981,35 +2993,85 @@ function titleMatches(pin, win) {
 function shown(s) {
   if (!s.pin) return true;
   const win = winById.get(s.pin.wid);
-  return !!win && titleMatches(s.pin, win);
+  return !!win && (onPage(s) ? pageShown(s) : titleMatches(s.pin, win));
 }
 
-function windowAt(p) {
-  return windows.find((w) => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h) || null;
+const inWindow = (w, p) => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h;
+const windowAt = (p) => windows.find((w) => inWindow(w, p)) || null;
+// Fenêtres invisibles de certaines apps, posées devant tout : le clic les traverse, on les ignore.
+const ghosts = new Set();
+function useWindows(list) {
+  windows = list.filter((w) => !ghosts.has(w.id));
+  winById = new Map(windows.map((w) => [w.id, w]));
 }
 
 // Accroche un nouvel élément à la fenêtre sous son centre (rien sous lui : il reste libre).
+// Une première réponse tout de suite avec la liste connue, puis la bonne, demandée à macOS.
+const pinTo = (win) => ({ wid: win.id, title: normTitle(win.title), app: win.app, page: !!win.browser });
 function pinNew(s) {
   if (!settings.sticky) return;
-  if (!windows.length) {
-    console.warn('[FreeBrush] Sticky : aucune liste de fenêtres reçue, le dessin reste libre.');
-    toast('Sticky : la liste des fenêtres n’arrive pas · le dessin reste libre', 2600);
-    return;
-  }
   syncPins();
   const b = bboxOf(s);
-  const win = windowAt({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 });
+  const c = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+  const win = windowAt(c);
+  if (win) {
+    s.pin = pinTo(win);
+    if (!pinAt.has(win.id)) pinAt.set(win.id, { x: win.x, y: win.y });
+  }
+  resolvePin(s.id, c).catch((err) => console.error('[FreeBrush] Sticky :', err));
+}
+
+async function resolvePin(id, c) {
+  const hit = await api.stickyHit(c.x, c.y).catch(() => null);
+  if (hit) {
+    useWindows(hit.windows);
+    syncPins();
+  }
+  const s = strokes.find((o) => o.id === id);
+  if (!s) return;
+  let win = hit && hit.id ? winById.get(hit.id) : null;
+  if (win) {
+    for (const w of windows) {
+      if (w === win) break;
+      if (inWindow(w, c)) ghosts.add(w.id);
+    }
+    useWindows(windows);
+  } else if (!hit || !hit.desktop) {
+    win = windowAt(c);
+  }
   if (!win) {
     console.warn('[FreeBrush] Sticky : aucune fenêtre sous le dessin, il reste libre.');
+    if (s.pin) mapPins((o) => (o.id === id ? { ...o, pin: undefined } : o));
+    toast('Aucune fenêtre sous ce dessin · il reste libre', 1800);
+    commit();
     return;
   }
-  s.pin = { wid: win.id, title: normTitle(win.title), app: win.app };
-  console.log(`[FreeBrush] Sticky : accroché à ${win.app} « ${s.pin.title} » (fenêtre ${win.id}).`);
   if (!pinAt.has(win.id)) pinAt.set(win.id, { x: win.x, y: win.y });
+  if (!s.pin || s.pin.wid !== win.id) {
+    const pin = pinTo(win);
+    mapPins((o) => (o.id === id ? { ...o, pin } : o));
+    commit();
+  }
+  console.log(`[FreeBrush] Sticky : accroché à ${win.app} « ${normTitle(win.title)} » (fenêtre ${win.id}).`);
   if (!pinnedBefore) {
     pinnedBefore = true;
     toast(`Accroché à <kbd>${escapeHtml(win.app || 'la fenêtre')}</kbd>`, 1600);
   }
+  if (win.browser) return adoptByPage(id, win);
+  askCapture();
+}
+
+// Hors d'un navigateur, suivre le défilement demande de voir la fenêtre : macOS pose la
+// question une seule fois, sinon il faut passer par les Réglages.
+async function askCapture() {
+  if (permissionHinted) return;
+  permissionHinted = true;
+  if (await api.screenAccess(false)) return;
+  hint(
+    '<kbd>Échap</kbd>, puis autorise FreeBrush dans <b>Réglages Système → Confidentialité → Enregistrement de l’écran</b> : les dessins suivront aussi le défilement de cette app',
+    9000
+  );
+  api.screenAccess(true);
 }
 let pinnedBefore = false;
 const escapeHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -3045,30 +3107,39 @@ function drawPinnedRun(wid, run) {
   bctx.restore();
 }
 
-// Décale les dessins accrochés qui répondent à match, jusque dans l'historique
-// (annuler ramène un dessin au bon endroit de la page, pas à l'ancien endroit de l'écran).
-function shiftPinned(match, dx, dy) {
-  if (!dx && !dy) return false;
+// Remplace des dessins jusque dans l'historique : annuler ramène un dessin au bon endroit
+// de la page, pas à l'ancien endroit de l'écran. fn rend le même objet s'il ne change pas.
+function mapPins(fn) {
   const memo = new Map();
+  let any = false;
   const map = (s) => {
-    if (!s.pin || !match(s.pin)) return s;
     let n = memo.get(s);
-    if (!n) memo.set(s, (n = translated(s, dx, dy)));
+    if (!n) {
+      n = fn(s);
+      memo.set(s, n);
+      if (n !== s) any = true;
+    }
     return n;
   };
   const mapList = (list) => {
-    let changed = false;
-    const out = list.map((s) => {
-      const n = map(s);
-      if (n !== s) changed = true;
-      return n;
-    });
-    return changed ? out : list;
+    const out = list.map(map);
+    return out.some((n, i) => n !== list[i]) ? out : list;
   };
   strokes = mapList(strokes);
   undoStack = undoStack.map(mapList);
   redoStack = redoStack.map(mapList);
-  return memo.size > 0;
+  return any;
+}
+
+// Décale les dessins accrochés pour lesquels by rend { dx, dy }.
+function shiftStrokes(by) {
+  return mapPins((s) => {
+    const d = s.pin && by(s);
+    if (!d || (!d.dx && !d.dy)) return s;
+    const n = translated(s, d.dx, d.dy);
+    if (payloads.has(s)) payloads.set(n, payloads.get(s)); // le tracé, lui, n'a pas changé
+    return n;
+  });
 }
 
 // Pendant un geste (tracé, déplacement, frappe…), on attend : le décalage sera appliqué
@@ -3081,12 +3152,15 @@ function syncPins() {
   for (const [wid, at] of pinAt) {
     const win = winById.get(wid);
     if (win && (win.x !== at.x || win.y !== at.y)) {
-      moved = shiftPinned((pin) => pin.wid === wid, win.x - at.x, win.y - at.y) || moved;
+      const d = { dx: win.x - at.x, dy: win.y - at.y };
+      moved = shiftStrokes((s) => s.pin.wid === wid && d) || moved;
       pinAt.set(wid, { x: win.x, y: win.y });
     }
   }
   for (const [wid, due] of scrollDue) {
-    moved = shiftPinned((pin) => pin.wid === wid && (!pin.title || !due.title || pin.title === due.title), 0, due.dy) || moved;
+    const d = { dx: 0, dy: due.dy };
+    const same = (pin) => pin.wid === wid && !pin.page && (!pin.title || !due.title || pin.title === due.title);
+    moved = shiftStrokes((s) => same(s.pin) && d) || moved;
   }
   scrollDue.clear();
   if (moved) {
@@ -3096,21 +3170,15 @@ function syncPins() {
 }
 
 api.onWindows((list) => {
-  windows = list;
-  winById = new Map(list.map((w) => [w.id, w]));
-  // Sans l'autorisation « Enregistrement de l'écran », macOS ne donne aucun titre :
-  // ni suivi des onglets, ni suivi du défilement.
-  if (settings.sticky && mode === 'draw' && !permissionHinted && list.length > 1 && list.every((w) => !w.title)) {
-    permissionHinted = true;
-    hint(
-      'Sticky : autorise FreeBrush dans <b>Réglages Système → Confidentialité → Enregistrement de l’écran</b> pour suivre les onglets et le défilement',
-      7000
-    );
-  }
+  const titles = new Map(windows.map((w) => [w.id, w.title]));
+  useWindows(list);
   syncPins();
   redraw();
   renderLive();
   pickTracked();
+  if (link.prime) primePage();
+  // Titre changé : autre onglet ou autre page, on regarde sans attendre.
+  for (const w of windows) if (link.wids.has(w.id) && titles.get(w.id) !== w.title) requestPageSync(w.id);
 });
 
 // --- Suivi du défilement : la fenêtre au premier plan qui porte des dessins visibles ---
@@ -3119,8 +3187,9 @@ api.onWindows((list) => {
 const tracker = { wid: null, frame: null, prev: null, rows: 0, title: '', token: 0, sawScroll: false };
 
 function pickTracked() {
-  const active = mode !== 'off' && strokes.some((s) => s.pin);
-  const target = active ? windows.find((w) => strokes.some((s) => s.pin && s.pin.wid === w.id && shown(s))) : null;
+  const byImage = (s) => s.pin && !onPage(s);
+  const active = mode !== 'off' && strokes.some(byImage);
+  const target = active ? windows.find((w) => strokes.some((s) => byImage(s) && s.pin.wid === w.id && shown(s))) : null;
   const wid = target ? target.id : null;
   if (wid !== tracker.wid) startTracking(wid);
 }
@@ -3212,9 +3281,13 @@ function toggleSticky() {
   api.setSettings({ sticky: on });
   stickyChanged();
   updateStickyButton();
+  if (on) {
+    link.prime = true;
+    primePage();
+  }
   toast(
     on
-      ? 'Sticky activé · les dessins collent à la fenêtre (<kbd>M</kbd> puis fais défiler : ils suivent)'
+      ? 'Sticky activé · fais défiler quand tu veux, les dessins restent sur la page'
       : 'Sticky désactivé · les nouveaux dessins restent libres',
     on ? 2600 : 1600
   );
@@ -3232,6 +3305,7 @@ function stickyChanged() {
     stickyTimer = setInterval(() => {
       syncPins();
       sampleFrame();
+      pollPages();
     }, 33);
   } else if (!want && stickyTimer) {
     clearInterval(stickyTimer);
@@ -3245,17 +3319,24 @@ function stickyChanged() {
   }
 }
 
-// Molette en mode dessin avec Sticky : on passe en mode souris pour que la page défile.
+// Molette en mode dessin avec Sticky : l'overlay s'efface sous le pointeur le temps que la
+// page défile, puis reprend la main dès que la souris bouge. L'outil ne change pas.
+let scrollAsked = 0;
 live.addEventListener(
   'wheel',
   () => {
-    if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit) return;
-    setState({ tool: 'mouse' });
-    const sc = settings.shortcut ? ` · <kbd>${prettyAccel(settings.shortcut)}</kbd> pour reprendre` : '';
-    toast(`Mode souris · fais défiler la page, les dessins suivent${sc}`, 2600);
+    if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy()) return;
+    if (Date.now() - scrollAsked < 60) return;
+    scrollAsked = Date.now();
+    cursorEl.classList.remove('visible');
+    api.scrollThrough();
   },
   { passive: true }
 );
+api.onScrolled(() => {
+  updateCursorStyle();
+  requestPageSync();
+});
 
 // ---------------------------------------------------------------------------
 // Puces d'info
@@ -3549,6 +3630,9 @@ api.onMode((m, s, insets, opts) => {
     selHintShown = false;
     updateCursorStyle();
     api.getTabletStatus().then(tabletStatus, () => {});
+    link.hinted.clear();
+    link.prime = !!settings.sticky;
+    requestPageSync();
     if (settings.showHints) {
       const show = { text: showTextHint, select: showSelectHint, mouse: showMouseHint }[state.tool] || showHint;
       show();

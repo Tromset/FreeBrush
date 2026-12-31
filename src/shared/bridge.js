@@ -39,6 +39,7 @@
     'overlay:resume': () => fire('resume'),
     'overlay:windows': (list) => fire('windows', list),
     'overlay:pointer': pointer,
+    'overlay:scrolled': () => fire('scrolled'),
     'sticky:frame': (f) => fire('frame', f),
     'tablet:sample': (t) => fire('tablet', t),
     'tablet:status': (t) => fire('tabletStatus', t),
@@ -99,6 +100,19 @@
     onWindows: (cb) => on('windows', cb),
     stickyTrack: (wid) => invoke('sticky_track', { wid }),
     onStickyFrame: (cb) => on('frame', cb),
+    // Fenêtre que macOS donnerait à un clic à cet endroit : { id, desktop, windows }.
+    stickyHit: (x, y) => invoke('sticky_hit', { x, y }),
+    // Autorisation « Enregistrement de l'écran » ; ask : macOS pose la question.
+    screenAccess: (ask) => invoke('screen_access', { ask }),
+    // Molette en mode dessin : la page dessous défile, puis on est prévenu.
+    scrollThrough: () => invoke('overlay_scroll'),
+    onScrolled: (cb) => on('scrolled', cb),
+    // Navigateurs : exécute un script dans l'onglet affiché par la fenêtre à ce cadre.
+    // Répond ce que rend le script, ou { error: 'js-off' | 'denied' | 'window' | 'other' }.
+    pageRun: (bundle, frame, js, strict) => invoke('page_run', { bundle, frame, js, strict }),
+    // « ok », « ask » (macOS poserait la question), « denied » ou « gone ».
+    pageAccess: (bundle, ask) => invoke('page_access', { bundle, ask }),
+    pageClear: () => invoke('page_clear'),
     // Tablette graphique (macOS) : pression et bout du stylet lus par le cœur, et état
     // de la tablette (vue depuis le lancement, stylet proche, bout gomme).
     onTablet: (cb) => on('tablet', cb),

@@ -58,6 +58,11 @@ jobs:
       - name: Tests du cœur Rust
         run: npm test
 
+      # Le mode sticky dans un vrai Chrome : le dessin entre dans la page et défile avec elle.
+      - name: Test du mode sticky dans Chrome
+        run: npm run test:page
+        timeout-minutes: 5
+
       - name: Compile l'app et le .dmg universel
         run: bash scripts/build-mac.sh --dmg --universal
 

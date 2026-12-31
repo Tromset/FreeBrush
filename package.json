@@ -1,7 +1,7 @@
 {
   "name": "free-brush",
   "productName": "FreeBrush",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Dessine directement sur ton écran, avec la DA de Handy.",
   "bin": {
     "freebrush": "bin/free-brush.js",
@@ -15,6 +15,7 @@
     "build:dmg:universal": "bash scripts/build-mac.sh --dmg --universal",
     "icons": "node scripts/make-icon.js && tauri icon build/icon.png -o src-tauri/icons && node scripts/make-icon.js --prune",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "test:page": "bash scripts/test-page.sh",
     "update": "node bin/free-brush.js update",
     "install-command": "npm link",
     "tauri": "tauri"
