@@ -19,6 +19,7 @@ use core_graphics::window::{
     kCGWindowListOptionOnScreenOnly,
 };
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::WinInfo;
 
@@ -51,9 +52,10 @@ pub fn window_list() -> Vec<WinInfo> {
             continue;
         }
         let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(ptr as _) };
+        let pid = number(&d, "kCGWindowOwnerPID").unwrap_or(0.0);
         if number(&d, "kCGWindowLayer") != Some(0.0)
-            || number(&d, "kCGWindowOwnerPID") == Some(own)
-            || number(&d, "kCGWindowAlpha") == Some(0.0)
+            || pid == own
+            || number(&d, "kCGWindowAlpha").is_some_and(|a| a < 0.05)
         {
             continue;
         }
@@ -82,9 +84,174 @@ pub fn window_list() -> Vec<WinInfo> {
             h,
             app: text(&d, "kCGWindowOwnerName"),
             title: text(&d, "kCGWindowName"),
+            bundle: bundle_of(pid as i32),
         });
     }
     out
+}
+
+/// Identifiant de l'app d'un processus (« com.apple.Safari »), gardé en mémoire : la liste
+/// des fenêtres est relue vingt fois par seconde.
+fn bundle_of(pid: i32) -> String {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<HashMap<i32, String>>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if let Some(b) = cache.get(&pid) {
+        return b.clone();
+    }
+    let bundle = objc2::rc::autoreleasepool(|_| unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid];
+        if app.is_null() {
+            return String::new();
+        }
+        let id: *mut AnyObject = msg_send![app, bundleIdentifier];
+        if id.is_null() {
+            return String::new();
+        }
+        let utf8: *const std::ffi::c_char = msg_send![id, UTF8String];
+        if utf8.is_null() {
+            return String::new();
+        }
+        std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned()
+    });
+    // Une app qui démarre n'a pas encore son identifiant : on redemandera.
+    if !bundle.is_empty() {
+        if cache.len() > 400 {
+            cache.clear();
+        }
+        cache.insert(pid, bundle.clone());
+    }
+    bundle
+}
+
+/// Fenêtre que macOS donnerait à un clic en (x, y), sous la fenêtre `below`. Contrairement
+/// à la liste, le système saute les fenêtres invisibles que les clics traversent.
+/// Fil principal.
+pub fn window_at(x: f64, y: f64, below: *mut c_void) -> u32 {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        let count: usize = msg_send![screens, count];
+        if count == 0 {
+            return 0;
+        }
+        let main: *mut AnyObject = msg_send![screens, objectAtIndex: 0usize];
+        let frame: NSRect = msg_send![main, frame];
+        let point = NSPoint { x, y: frame.h - y };
+        let below: isize = if below.is_null() {
+            0
+        } else {
+            msg_send![below as *mut AnyObject, windowNumber]
+        };
+        let n: isize = msg_send![class!(NSWindow), windowNumberAtPoint: point, belowWindowWithWindowNumber: below];
+        n.max(0) as u32
+    }
+}
+
+/// La fenêtre est-elle le bureau (sous toutes les autres) ou à FreeBrush ?
+pub fn is_backdrop(wid: u32) -> bool {
+    if wid == 0 {
+        return true;
+    }
+    let Some(list): Option<CFArray> = copy_window_info(kCGWindowListOptionIncludingWindow, wid) else {
+        return false;
+    };
+    let Some(ptr) = list.iter().next().map(|p| *p).filter(|p: &*const c_void| !p.is_null()) else {
+        return false;
+    };
+    let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(ptr as _) };
+    number(&d, "kCGWindowLayer").is_some_and(|l| l < 0.0)
+        || number(&d, "kCGWindowOwnerPID") == Some(std::process::id() as f64)
+}
+
+/// Autorisation « Enregistrement de l'écran ». `ask` : macOS pose la question (une fois).
+pub fn screen_access(ask: bool) -> bool {
+    let access = core_graphics::access::ScreenCaptureAccess;
+    if ask {
+        access.request()
+    } else {
+        access.preflight()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Molette : le dernier défilement reçu par une autre app
+// ---------------------------------------------------------------------------
+static LAST_SCROLL: AtomicU64 = AtomicU64::new(0);
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn last_scroll() -> u64 {
+    LAST_SCROLL.load(Ordering::Relaxed)
+}
+
+/// Note l'heure des défilements destinés aux autres apps (aucune autorisation nécessaire
+/// pour la souris). À appeler une fois, depuis le fil principal.
+pub fn watch_scroll() {
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    const SCROLL_WHEEL: u64 = 22;
+    let handler = RcBlock::new(|_ev: *mut AnyObject| LAST_SCROLL.store(now_ms(), Ordering::Relaxed));
+    unsafe {
+        let _monitor: *mut AnyObject = msg_send![
+            class!(NSEvent),
+            addGlobalMonitorForEventsMatchingMask: 1u64 << SCROLL_WHEEL,
+            handler: &*handler
+        ];
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Droit de piloter une autre app (Réglages → Confidentialité → Automatisation)
+// ---------------------------------------------------------------------------
+// Alignement de 2 octets : celui des en-têtes AppleEvents.
+#[repr(C, packed(2))]
+struct AEDesc {
+    kind: u32,
+    data: *mut c_void,
+}
+
+#[link(name = "CoreServices", kind = "framework")]
+extern "C" {
+    fn AECreateDesc(kind: u32, data: *const c_void, size: isize, out: *mut AEDesc) -> i16;
+    fn AEDisposeDesc(desc: *mut AEDesc) -> i16;
+    fn AEDeterminePermissionToAutomateTarget(target: *const AEDesc, class: u32, id: u32, ask: u8) -> i32;
+}
+
+/// « ok », « ask » (la question n'a pas encore été posée), « denied » ou « gone ».
+/// Avec `ask`, macOS pose la question et on attend la réponse : pas sur le fil principal.
+pub fn automation_access(bundle: &str, ask: bool) -> &'static str {
+    const BUNDLE_ID: u32 = u32::from_be_bytes(*b"bund");
+    const ANY: u32 = u32::from_be_bytes(*b"****");
+    let mut desc = AEDesc {
+        kind: 0,
+        data: std::ptr::null_mut(),
+    };
+    let status = unsafe {
+        if AECreateDesc(BUNDLE_ID, bundle.as_ptr() as _, bundle.len() as isize, &mut desc) != 0 {
+            return "gone";
+        }
+        let status = AEDeterminePermissionToAutomateTarget(&desc, ANY, ANY, ask as u8);
+        AEDisposeDesc(&mut desc);
+        status
+    };
+    match status {
+        0 => "ok",
+        -1744 => "ask",
+        -1743 => "denied",
+        _ => "gone",
+    }
 }
 
 /// Image de la fenêtre réduite à `cols` colonnes, en niveaux de gris (une ligne par

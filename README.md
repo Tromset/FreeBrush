@@ -57,7 +57,7 @@ Quand `/Applications/FreeBrush.app` existe, la commande `freebrush` lance l'app 
 À partir de la 1.8.0, FreeBrush demande à GitHub la dernière Release quand la fenêtre de réglages s'ouvre (ou avec « Rechercher une mise à jour… » dans la barre de menus). Une pastille bleue sur **À propos** signale une nouvelle version ; **Installer** la télécharge, la vérifie, remplace l'app et la relance.
 
 - Seul un `.dmg` universel joint à une Release de ce dépôt est accepté. Son empreinte SHA-256 (donnée par GitHub), sa signature, son identifiant, sa version et le macOS minimum sont contrôlés avant de toucher à l'app installée ; au moindre écart, l'ancienne reste en place.
-- L'app étant signée « ad hoc », macOS peut redemander l'autorisation **Enregistrement de l'écran** (mode sticky) après une mise à jour, et l'autorisation **Gestion des apps** pour remplacer FreeBrush.
+- L'app étant signée « ad hoc », macOS peut redemander les autorisations du mode sticky (**Automatisation**, **Enregistrement de l'écran**) après une mise à jour, et l'autorisation **Gestion des apps** pour remplacer FreeBrush.
 - Le code est dans `src-tauri/src/update.rs`.
 
 ### Depuis le code
@@ -102,7 +102,7 @@ Comme l'app, le site doit marcher dans Safari 15, et sans animation quand « Ré
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-1.8.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-1.9.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -192,11 +192,27 @@ Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) es
 
 - la fenêtre bouge : le dessin la suit ; une autre fenêtre passe devant : elle le cache ;
 - la fenêtre est réduite, masquée ou sur un autre bureau : le dessin disparaît, puis revient avec elle ;
-- la page défile : le dessin défile avec elle (passe en mode souris `M`, ou fais tourner la molette pendant le dessin, qui y bascule toute seule) ;
+- la page défile : le dessin défile avec elle ;
 - un autre onglet ou une autre vidéo (le titre de la fenêtre change) : le dessin se cache, et revient quand on y retourne ;
 - en quittant le mode dessin, les dessins accrochés restent à l'écran et les clics passent au travers ; les autres sont effacés, sauf avec « Garder les dessins en sortant ».
 
-Le défilement est mesuré en capturant la fenêtre suivie (une image réduite toutes les 70 ms, sur place, rien ne sort de la machine). macOS demande donc l'autorisation **Enregistrement de l'écran** pour FreeBrush (Réglages Système → Confidentialité et sécurité) : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page (zoom, redimensionnement) n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+### Dans un navigateur : le dessin entre dans la page
+
+Dans Safari, Chrome, Brave et Edge, FreeBrush pose un petit module dans la page affichée (`src/overlay/page-module.js`), comme le feraient les outils de développement. Chaque dessin y devient un élément de la page : il défile avec elle sans retard, y compris dans une liste qui défile à l'intérieur. Le module s'efface au rechargement (FreeBrush le repose alors) et à la fermeture de l'app. Rien ne sort de la machine.
+
+À autoriser une seule fois :
+
+- quand macOS demande si FreeBrush peut contrôler le navigateur, accepte (Réglages Système → Confidentialité et sécurité → **Automatisation**) ;
+- Chrome, Brave, Edge : Afficher → Options pour les développeurs → **Autoriser JavaScript dans les événements Apple** ;
+- Safari : Réglages → Avancés → afficher les fonctionnalités pour les développeurs web, puis Développeur → **Autoriser JavaScript dans les événements Apple**.
+
+Tu peux tourner la molette sans changer d'outil : le calque laisse passer le défilement, puis reprend la main dès que le pointeur bouge.
+
+### Ailleurs, ou sans cette autorisation
+
+Dans les autres apps, dans Firefox, sur un PDF ou une page faite d'un seul cadre intégré, le dessin est accroché à la fenêtre. FreeBrush demande à macOS quelle fenêtre recevrait un clic à cet endroit, sans autorisation particulière. Le défilement y est mesuré en capturant la fenêtre suivie (une image réduite toutes les 70 ms, sur place), ce qui demande l'autorisation **Enregistrement de l'écran** : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites de cette mesure : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+
+`npm run test:page` pose un vrai dessin dans une page de Chrome, sur un Mac.
 
 En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, accroche, capture, défilement détecté, erreurs).
 
@@ -277,12 +293,17 @@ src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (C
 src-tauri/src/update.rs  mise à jour depuis l'app (dernière Release GitHub)
 src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/overlay/          calque transparent plein écran + barre d'outils
+src-tauri/src/pages.rs  mode sticky : exécute le module dans l'onglet affiché (AppleScript)
+src/overlay/page-module.js  mode sticky : module posé dans la page, qui y dessine
+src/overlay/page-link.js  mode sticky : lien entre le calque et ce module
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
 src/settings/         fenêtre de réglages
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
 src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
 src/shared/theme.css  jetons de couleur (structure de Handy, DA bleue)
 docs/                 site de téléchargement (Netlify)
+docs/i18n.js          langues du site : dictionnaires de docs/lang/, Google Traduction pour les autres
+docs/lang/*.json      { « texte français du site » : « traduction » }, à compléter quand un texte change
 netlify/              /telecharger : sert le .dmg de la dernière Release
 ```
 

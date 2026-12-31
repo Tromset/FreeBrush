@@ -76,6 +76,26 @@ jobs:
           path: dist/*.dmg
           compression-level: 0
 
+      # Le mode sticky dans un vrai Chrome : le dessin entre dans la page et défile avec elle.
+      # Après l'envoi du .dmg, pour pouvoir l'essayer même en cas d'échec ; avant la publication.
+      # Personne ne peut répondre à la demande « contrôler Google Chrome » sur cette machine
+      # jetable : on y recopie pour Chrome les accords déjà donnés pour d'autres apps.
+      - name: Autorise le pilotage de Chrome (machine de test)
+        run: |
+          for DB in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            echo "== $DB"
+            sudo sqlite3 "$DB" "
+              CREATE TEMP TABLE t AS SELECT * FROM access WHERE service = 'kTCCServiceAppleEvents' AND auth_value = 2;
+              UPDATE t SET indirect_object_identifier_type = 0, indirect_object_identifier = 'com.google.Chrome', indirect_object_code_identity = NULL;
+              INSERT OR IGNORE INTO access SELECT DISTINCT * FROM t;
+              SELECT client, auth_value, indirect_object_identifier FROM access WHERE service = 'kTCCServiceAppleEvents';"
+          done
+          sudo killall tccd || true
+
+      - name: Test du mode sticky dans Chrome
+        run: npm run test:page
+        timeout-minutes: 5
+
       # Sur un tag `v*` : la Release porte le nom du tag.
       # Sur un push sur main : la Release porte la version de package.json
       # (v1.0.1, etc.) et n'est créée que si elle n'existe pas encore. Il suffit
