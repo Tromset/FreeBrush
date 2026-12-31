@@ -139,6 +139,38 @@ nav a {
 nav a:hover {
   text-decoration: underline;
 }
+.i18n-wait body {
+  visibility: hidden;
+}
+.lang {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.lang svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.lang select {
+  max-width: 8.5em;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.lang option,
+.lang optgroup {
+  color: #0f0f0f;
+  background: #fff;
+}
 
 .pitch {
   margin: auto 0;
@@ -636,7 +668,10 @@ footer {
   .pots p {
     display: none;
   }
-  nav a:last-child {
+  nav {
+    gap: 16px;
+  }
+  nav a {
     display: none;
   }
   .meta {
@@ -653,11 +688,6 @@ footer {
   }
   .tool {
     min-height: 5em;
-  }
-}
-@media (max-width: 374px) {
-  nav a:first-child {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

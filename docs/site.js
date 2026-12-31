@@ -4,25 +4,29 @@
 // ---------------------------------------------------------------------------
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
+const I18N = window.FB_I18N;
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const release = fetch('https://api.github.com/repos/Tromset/FreeBrush/releases/latest', {
   headers: { Accept: 'application/vnd.github+json' },
 })
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`GitHub ${r.status}`))))
+  .then((release) => I18N.ready.then(() => release))
   .then((release) => {
     const dmg = release.assets.find((a) => a.name.endsWith('-universal.dmg'));
     if (!dmg) return;
     const version = release.tag_name.replace(/^v/, '');
-    const size = (dmg.size / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-    const date = new Date(release.published_at).toLocaleDateString('fr-FR', {
+    const size = (dmg.size / 1e6).toLocaleString(I18N.locale, { maximumFractionDigits: 1 });
+    const date = new Date(release.published_at).toLocaleDateString(I18N.locale, {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
     });
-    for (const el of $$('[data-release="label"]')) el.textContent = `Télécharger FreeBrush ${version}`;
-    $('[data-release="meta"]').textContent =
-      `Gratuit, ${size} Mo, publiée le ${date}. macOS 12 et plus, Apple Silicon et Intel.`;
+    for (const el of $$('[data-release="label"]')) el.textContent = I18N.t('Télécharger FreeBrush {v}', { v: version });
+    $('[data-release="meta"]').textContent = I18N.t(
+      'Gratuit, {size} Mo, publiée le {date}. macOS 12 et plus, Apple Silicon et Intel.',
+      { size, date }
+    );
   })
   .catch((err) => console.warn('Dernière version introuvable :', err));
 
@@ -87,7 +91,7 @@ if (paint) {
   paint.onresize = () => start(true);
   paint.onlost = (lost) => root.classList.toggle('has-paint', !lost);
   // Le numéro de version peut allonger le texte : on lui laisse une chance d'arriver avant le trait.
-  Promise.all([document.fonts.ready, Promise.race([release, new Promise((r) => setTimeout(r, 600))])]).then(() => {
+  Promise.all([I18N.ready, document.fonts.ready, Promise.race([release, new Promise((r) => setTimeout(r, 600))])]).then(() => {
     start(reduced);
     // Le titre a bougé sans que la largeur change : le trait le suit.
     let timer = 0;
@@ -213,11 +217,11 @@ const TOOLS = {
   t: {
     name: 'Texte',
     text: 'Clique, tape, change de police et de taille.',
-    play: () => letters('Rends-le pour lundi !', 500, 178, 92, RED, 100),
+    play: () => letters(I18N.t('Rends-le pour lundi !'), 500, 178, 92, RED, 100),
   },
   s: {
     name: 'Sticky',
-    text: 'Le dessin colle à la fenêtre : déplace-la, il la suit.',
+    text: 'Le dessin colle à la page : fais défiler ou déplace la fenêtre, il suit.',
     play: () => {
       const g = el('g', {});
       const line = { stroke: 'currentColor', 'stroke-opacity': 0.45, 'stroke-width': 3 };
@@ -269,7 +273,7 @@ function playTool(k) {
   const { name, text, play } = TOOLS[k];
   const b = document.createElement('b');
   b.textContent = name;
-  $('#tool').replaceChildren(b, text);
+  $('#tool').replaceChildren(b, ` ${text}`);
   for (const key of $$('.key')) key.setAttribute('aria-pressed', String(key.dataset.key === k));
   play();
 }

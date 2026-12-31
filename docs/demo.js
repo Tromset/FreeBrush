@@ -1355,17 +1355,24 @@
       if (t && screen.contains(t)) clickDesk(t);
     }
   });
-  // Molette avec Sticky : on passe en mode souris pour que la page défile (comme l'app).
-  const overScroll = (e) => Object.values(wins).some((w) => {
-    if (!w.sc || w.min || w.sc.scrollHeight <= w.sc.clientHeight) return false;
-    const r = w.sc.getBoundingClientRect();
-    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-  });
+  // Molette avec Sticky : la fenêtre sous le pointeur défile, l'outil ne change pas (comme l'app).
+  let scrollTold = false;
   screen.addEventListener('wheel', (e) => {
-    if (who !== 'user' || state.mode !== 'draw' || !state.sticky || state.tool === 'mouse' || edit || !hot() || !overScroll(e)) return;
-    setTool('mouse');
-    toast('Mode souris · fais défiler la page, les dessins suivent', 2600);
-  }, { passive: true });
+    if (who !== 'user' || state.mode !== 'draw' || !state.sticky || state.tool === 'mouse' || edit || !hot()) return;
+    const inside = (n) => {
+      const r = n.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    };
+    const w = [...order].reverse().map((id) => wins[id]).find((o) => !o.min && inside(o.el));
+    if (!w || !w.sc || !inside(w.sc)) return;
+    const from = w.sc.scrollTop;
+    w.sc.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+    if (w.sc.scrollTop === from) return; // au bout : c'est la vraie page qui défile
+    e.preventDefault();
+    if (scrollTold) return;
+    scrollTold = true;
+    toast('Fais défiler : les dessins restent sur la page', 2600);
+  }, { passive: false });
   // Un appui sur la barre ne retire pas le focus du texte en cours de frappe.
   for (const el of [bar, textbar]) {
     el.addEventListener('mousedown', (e) => {
@@ -1887,7 +1894,7 @@
       const c = box(T('condensation'));
       const size = state.text.size;
       // Le mot tient dans le blanc à droite du titre, la flèche en part vers l'étiquette.
-      const tw = layoutText({ ...state.text, text: 'À revoir !' }).w;
+      const tw = layoutText({ ...state.text, text: window.FB_I18N.t('À revoir !') }).w;
       const tx = Math.min(fig.x + fig.w - tw - (narrow ? 4 : 14), c.x + c.w * 0.75);
       const ty = ti.y + ti.h / 2 + (narrow ? 0 : 2);
       const from = { x: tx + tw * 0.42, y: ty + size * 0.95 };
@@ -1915,7 +1922,7 @@
       up();
       moveTo(tx + tw + (narrow ? 0 : 34), ty + size * 1.5, 1.4).catch(() => {});
       await wait(200);
-      const word = 'À revoir\u00a0!';
+      const word = window.FB_I18N.t('À revoir\u00a0!');
       for (let i = 1; i <= word.length; i++) {
         edit.s.text = area.value = word.slice(0, i);
         placeEditor();
@@ -2364,8 +2371,8 @@
   // -------------------------------------------------------------------------
   function clock() {
     const d = new Date();
-    const day = d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
-    const h = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const day = d.toLocaleDateString(window.FB_I18N.locale, { weekday: 'short', day: 'numeric', month: 'short' });
+    const h = d.toLocaleTimeString(window.FB_I18N.locale, { hour: '2-digit', minute: '2-digit' });
     $('.fbd-clock').innerHTML = `<span>${day}</span> ${h}`;
     setTimeout(clock, 60050 - (d.getSeconds() * 1000 + d.getMilliseconds()));
   }

@@ -19,6 +19,7 @@
     <link rel="icon" type="image/png" href="icon.png" />
     <link rel="stylesheet" href="site.css" />
     <link rel="stylesheet" href="demo.css" />
+    <script src="i18n.js"></script>
     <script src="paint.js" defer></script>
     <script src="demo.js" defer></script>
     <script src="site.js" defer></script>
@@ -31,12 +32,16 @@
       <header>
         <a class="brand" href="./">
           <img src="icon.png" alt="" width="36" height="36" />
-          <span>FreeBrush</span>
+          <span class="notranslate">FreeBrush</span>
         </a>
         <nav aria-label="Navigation">
           <a href="#demo">Démo</a>
           <a href="#installer">Installer</a>
           <a href="https://github.com/Tromset/FreeBrush">Code source</a>
+          <label class="lang notranslate">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 2.6 4.200 5.600 4.200 9s-1.200 6.400-4.200 9c-3-2.600-4.200-5.600-4.200-9S9 5.600 12 3z" /></svg>
+            <select id="lang" aria-label="Langue"></select>
+          </label>
         </nav>
       </header>
 
@@ -128,14 +133,15 @@
           </li>
           <li>Appuie sur <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>D</kbd> et dessine. <kbd>Échap</kbd> pour sortir.</li>
           <li>
-            Pour le mode sticky, accepte <b>Enregistrement de l’écran</b> : les dessins suivent alors le défilement. Rien
-            ne sort de ton Mac.
+            <b>Mode sticky</b> : accepte les demandes de macOS. Dans Chrome, Brave ou Edge, coche une fois Afficher →
+            Options pour les développeurs → <b>Autoriser JavaScript dans les événements Apple</b> (dans Safari : Réglages
+            → Développeur). Les dessins entrent alors dans la page et défilent avec elle. Rien ne sort de ton Mac.
           </li>
         </ol>
         <details>
           <summary>macOS dit que l’app est «&nbsp;endommagée&nbsp;»</summary>
           <p>Ouvre le Terminal, colle cette ligne, puis relance FreeBrush. C’est à faire une seule fois.</p>
-          <pre><code>xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
+          <pre class="notranslate"><code>xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
         </details>
         <details>
           <summary>Rester à jour</summary>

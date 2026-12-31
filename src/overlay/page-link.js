@@ -248,7 +248,7 @@ function pageHint(win, why) {
     why === 'denied'
       ? `Pour coller les dessins dans la page : <b>Réglages Système → Confidentialité → Automatisation → FreeBrush</b>, coche ${name}`
       : win.browser.chromium
-        ? `Pour coller les dessins dans la page : menu de ${name}, <b>Présentation → Développeurs → Autoriser JavaScript dans les événements Apple</b> (une seule fois)`
+        ? `Pour coller les dessins dans la page : menu de ${name}, <b>Afficher → Options pour les développeurs → Autoriser JavaScript dans les événements Apple</b> (une seule fois)`
         : `Pour coller les dessins dans la page : <b>Safari → Réglages → Développeur → Autoriser JavaScript dans les événements Apple</b> (une seule fois)`;
   hint(how, 12000);
 }
