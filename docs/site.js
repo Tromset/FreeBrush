@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
-// Dernière version : lue en direct dans les Releases du dépôt. Sans réponse de GitHub,
-// le bouton garde son lien vers la page de la dernière Release.
+// Dernière version : numéro, taille et date, lus en direct dans les Releases du dépôt.
+// Le téléchargement, lui, passe toujours par /telecharger et marche sans ce script.
 // ---------------------------------------------------------------------------
 const $ = (s) => document.querySelector(s);
 
@@ -18,7 +18,6 @@ fetch('https://api.github.com/repos/Tromset/FreeBrush/releases/latest', {
       month: 'long',
       year: 'numeric',
     });
-    $('#download').href = dmg.browser_download_url;
     $('#download-label').textContent = `Télécharger FreeBrush ${version}`;
     $('#meta').textContent = `${size} Mo, publiée le ${date}. macOS 12 et plus, Apple Silicon et Intel.`;
   })
