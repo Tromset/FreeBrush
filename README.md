@@ -4,7 +4,7 @@ Dessine et annote directement sur ton écran. L'interface reprend la structure d
 
 ## Installer
 
-Télécharge le `.dmg` depuis le site (dossier `docs/`, voir « Le site » plus bas) ou depuis la [dernière Release](https://github.com/Tromset/FreeBrush/releases/latest), puis glisse FreeBrush dans **Applications**. Ensuite, l'app se met à jour d'un clic (**Réglages → À propos → Installer**).
+Télécharge le `.dmg` depuis [freebrush.netlify.app](https://freebrush.netlify.app) ou depuis la [dernière Release](https://github.com/Tromset/FreeBrush/releases/latest), puis glisse FreeBrush dans **Applications**. Ensuite, l'app se met à jour d'un clic (**Réglages → À propos → Installer**).
 
 ## Compatibilité
 
@@ -90,7 +90,7 @@ Le workflow compile aussi le `.dmg` de chaque pull request, à télécharger dan
 
 ## Le site
 
-`docs/` est une page statique, sans compilation, hébergée sur Netlify (réglages dans `netlify.toml`). Son bouton pointe vers `/telecharger` (`netlify/edge-functions/telecharger.js`), qui sert le `.dmg` de la dernière Release depuis le site : une nouvelle version y apparaît en 5 minutes au plus, sans redéployer.
+`docs/` est une page statique, sans compilation, hébergée sur Netlify à l'adresse https://freebrush.netlify.app (réglages dans `netlify.toml`). Son bouton pointe vers `/telecharger` (`netlify/edge-functions/telecharger.js`), qui sert le `.dmg` de la dernière Release depuis le site : une nouvelle version y apparaît en 5 minutes au plus, sans redéployer.
 
 ## Partager FreeBrush (.dmg)
 
