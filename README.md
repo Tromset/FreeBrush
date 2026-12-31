@@ -84,9 +84,11 @@ Chaque `.app` compilée garde la révision du code dont elle sort (`Contents/Res
 Le site et le bouton de mise à jour lisent la dernière Release : une version n'existe pour eux qu'une fois son `.dmg` en ligne.
 
 1. augmente la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `src-tauri/Cargo.lock` ;
-2. fusionne sur `main` : le workflow `.github/workflows/dmg.yml` compile le `.dmg` universel sur un Mac de GitHub et crée la Release `v<version>`. Si elle existe déjà, rien n'est publié.
+2. fusionne sur `main` ;
+3. sur un Mac, `freebrush update --no-app` puis `freebrush dmg` : le `.dmg` universel s'affiche dans le Finder ;
+4. crée [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) au tag `v<version>` et joins-y le `.dmg` sans le renommer (pas `--native` : seul l'universel est proposé).
 
-Le workflow compile aussi le `.dmg` de chaque pull request, à télécharger dans les artefacts du run. À la main : onglet **Actions → DMG macOS → Run workflow**, ou `freebrush dmg` sur un Mac puis [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) avec le `.dmg` joint sans le renommer (pas `--native` : seul l'universel est proposé).
+Aucune action GitHub ne tourne sur ce dépôt : avant de publier, lance `npm test` et `npm run test:page` sur le Mac. Netlify, lui, redéploie le site tout seul à chaque fusion.
 
 ## Le site
 
@@ -206,7 +208,7 @@ Dans Safari, Chrome, Brave et Edge, FreeBrush pose un petit module dans la page 
 - Chrome, Brave, Edge : Afficher → Options pour les développeurs → **Autoriser JavaScript dans les événements Apple** ;
 - Safari : Réglages → Avancés → afficher les fonctionnalités pour les développeurs web, puis Développeur → **Autoriser JavaScript dans les événements Apple**.
 
-Tu peux tourner la molette sans changer d'outil : le calque laisse passer le défilement, puis reprend la main dès que le pointeur bouge.
+Tu peux tourner la molette sans changer d'outil : le calque laisse passer le défilement, puis reprend la main dès que le pointeur bouge. macOS garde pour le calque le premier cran d'une souris et les gestes de trackpad entiers : dans un navigateur, FreeBrush les transmet à la page. Dans les autres apps, un geste de trackpad peut demander d'être refait.
 
 ### Ailleurs, ou sans cette autorisation
 

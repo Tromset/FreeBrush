@@ -234,7 +234,7 @@ mod tests {
     }
 
     /// Le vrai trajet, sur un Mac avec Chrome ouvert : liste des fenêtres, module posé dans
-    /// la page, défilement, nettoyage. Lancé par la CI (scripts/test-page.sh).
+    /// la page, défilement, nettoyage. Lancé par scripts/test-page.sh.
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore = "demande un navigateur ouvert (scripts/test-page.sh)"]
