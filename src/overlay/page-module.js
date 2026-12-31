@@ -16,7 +16,7 @@
 // Réponse : { key, items: [{ id, hash, x, y, doc }], out: [id] }
 //   key : l'adresse de la page ; out : dessins posés hors de la page (barre d'onglets…).
 window.FB_PAGE = function (request) {
-  const VERSION = 1;
+  const VERSION = 2;
   if (!window.__freebrushPage || window.__freebrushPage.version !== VERSION) {
     if (window.__freebrushPage) window.__freebrushPage.clear();
     const items = new Map();
@@ -276,6 +276,53 @@ window.FB_PAGE = function (request) {
       return { key, items: list, out };
     };
 
+    // Molette reçue par l'overlay à la place de la page (page-link.js) : on défile ici, dans
+    // la liste sous le pointeur, sinon dans la page.
+    // Demande : { win, scale, chromium, sidebar, frame: [x, y], at: [x, y], by: [dx, dy] }
+    const wheel = { to: null, until: 0, x: 0, y: 0, frame: 0 };
+    const hides = (e, axis) => /hidden|clip/.test(getComputedStyle(e)[axis]);
+    const room = (e, d, axis) => {
+      const [pos, size, view] = axis === 'overflowY' ? ['scrollTop', 'scrollHeight', 'clientHeight'] : ['scrollLeft', 'scrollWidth', 'clientWidth'];
+      return d < 0 ? Math.abs(e[pos]) > 0 : d > 0 && Math.abs(e[pos]) + e[view] < e[size] - 1;
+    };
+    const wheelTarget = (x, y, dx, dy) => {
+      const root = document.scrollingElement || document.documentElement;
+      for (let e = scrollerOf(elementAt(x, y)); e; e = scrollerOf(parentOf(e))) {
+        const s = getComputedStyle(e);
+        if (/auto|scroll|overlay/.test(s.overflowY) && room(e, dy, 'overflowY')) return e;
+        if (/auto|scroll|overlay/.test(s.overflowX) && room(e, dx, 'overflowX')) return e;
+      }
+      // Fenêtre modale : la page derrière est bloquée.
+      const locked = hides(document.documentElement, 'overflowY') || (document.body && hides(document.body, 'overflowY'));
+      return locked ? null : root;
+    };
+    const wheelStep = () => {
+      // Une part du reste à chaque image : un cran de souris glisse au lieu de sauter.
+      const part = (n) => (Math.abs(n) < 2 ? Math.trunc(n) : Math.trunc(n * 0.4) || Math.sign(n));
+      const left = part(wheel.x);
+      const top = part(wheel.y);
+      wheel.x -= left;
+      wheel.y -= top;
+      if (wheel.to && (left || top)) wheel.to.scrollBy({ left, top, behavior: 'instant' });
+      wheel.frame = Math.abs(wheel.x) >= 1 || Math.abs(wheel.y) >= 1 ? requestAnimationFrame(wheelStep) : 0;
+    };
+    const scroll = (req) => {
+      // Pas la bonne fenêtre du navigateur.
+      if (Math.abs(window.screenX - req.frame[0]) > 8 || Math.abs(window.screenY - req.frame[1]) > 8) return;
+      const v = view(req);
+      const [dx, dy] = req.by;
+      const now = Date.now();
+      // Le même élément tout le long d'un geste.
+      if (now > wheel.until) {
+        wheel.x = wheel.y = 0;
+        wheel.to = wheelTarget((req.at[0] - v.x) / v.k + v.left, (req.at[1] - v.y) / v.k + v.top, dx, dy);
+      }
+      wheel.until = now + 250;
+      wheel.x += dx / v.k;
+      wheel.y += dy / v.k;
+      if (!wheel.frame) wheel.frame = requestAnimationFrame(wheelStep);
+    };
+
     const clear = () => {
       for (const it of items.values()) it.canvas.remove();
       items.clear();
@@ -301,7 +348,7 @@ window.FB_PAGE = function (request) {
       { capture: true, passive: true }
     );
     setInterval(refresh, 400);
-    window.__freebrushPage = { version: VERSION, run, clear };
+    window.__freebrushPage = { version: VERSION, run, clear, scroll };
   }
   return JSON.stringify(window.__freebrushPage.run(request));
 };
