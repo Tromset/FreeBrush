@@ -92,6 +92,13 @@ Le workflow compile aussi le `.dmg` de chaque pull request, à télécharger dan
 
 `docs/` est une page statique, sans compilation, hébergée sur Netlify (réglages dans `netlify.toml`). Son bouton pointe vers `/telecharger` (`netlify/edge-functions/telecharger.js`), qui sert le `.dmg` de la dernière Release depuis le site : une nouvelle version y apparaît en 5 minutes au plus, sans redéployer.
 
+- `docs/paint.js` : la peinture en relief (WebGL, sans bibliothèque) de l'accueil et de la fin de page. Sans WebGL, un soulignement en SVG la remplace.
+- `docs/demo.js` et `docs/demo.css` : le faux Mac où FreeBrush joue seul, puis se laisse essayer. Si un outil de l'app change, pense à la démo.
+- `docs/site.js` : la mise en scène (traits, clavier, installation) et le numéro de version.
+- `docs/og.jpg` : l'image des liens partagés, une capture de l'accueil en 1200 × 630.
+
+Comme l'app, le site doit marcher dans Safari 15, et sans animation quand « Réduire les animations » est coché.
+
 ## Partager FreeBrush (.dmg)
 
 ```bash
