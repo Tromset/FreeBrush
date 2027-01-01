@@ -23,6 +23,7 @@ const release = fetch('https://api.github.com/repos/Tromset/FreeBrush/releases/l
       year: 'numeric',
     });
     for (const el of $$('[data-release="label"]')) el.textContent = I18N.t('Télécharger FreeBrush {v}', { v: version });
+    if (!reduced) for (const el of $$('[data-release]')) el.animate([{ opacity: 0.2 }, { opacity: 1 }], 300);
     $('[data-release="meta"]').textContent = I18N.t(
       'Gratuit, {size} Mo, publiée le {date}. macOS 12 et plus, Apple Silicon et Intel.',
       { size, date }
@@ -33,6 +34,94 @@ const release = fetch('https://api.github.com/repos/Tromset/FreeBrush/releases/l
 // Appelle fn(visible) à chaque entrée et sortie d'écran.
 function watch(el, threshold, fn) {
   new IntersectionObserver((es) => fn(es[es.length - 1].isIntersecting), { threshold }).observe(el);
+}
+
+// ---------------------------------------------------------------------------
+// Entrées : chaque bloc sous l'accueil apparaît une fois, en arrivant à l'écran.
+// ---------------------------------------------------------------------------
+if (!reduced) {
+  const io = new IntersectionObserver(
+    (es) => {
+      for (const { isIntersecting, target } of es) {
+        if (!isIntersecting) continue;
+        io.unobserve(target);
+        target.classList.replace('wait', 'in');
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  for (const n of $$('.head > *, .key, .dmg, .how h2, .steps li, .how details, .end h2')) {
+    n.classList.add('wait');
+    io.observe(n);
+  }
+  $$('.key').forEach((k, i) => k.style.setProperty('--i', i));
+}
+$$('.pots [data-color]').forEach((b, i) => b.style.setProperty('--i', i));
+
+// ---------------------------------------------------------------------------
+// Petits gestes : téléchargement, dépliants, copie
+// ---------------------------------------------------------------------------
+// Montre la coche, puis revient.
+function showDone(node, ms, after) {
+  clearTimeout(node.timer);
+  node.classList.add('done');
+  node.timer = setTimeout(() => {
+    node.classList.remove('done');
+    after?.();
+  }, ms);
+}
+
+for (const b of $$('.download')) {
+  b.addEventListener('click', () => showDone(b, 2600));
+  if (reduced || !window.matchMedia('(hover: hover)').matches) continue;
+  // La place du bouton est lue à l'entrée : ensuite, il bouge avec le curseur.
+  let box = null;
+  b.addEventListener('pointerenter', () => (box = b.getBoundingClientRect()));
+  b.addEventListener('pointermove', (e) => {
+    if (!box) return;
+    const pull = (v, size) => `${Math.max(-1, Math.min(1, (v / size) * 2)) * 5}px`;
+    b.style.setProperty('--mx', pull(e.clientX - box.left - box.width / 2, box.width));
+    b.style.setProperty('--my', pull(e.clientY - box.top - box.height / 2, box.height));
+  });
+}
+
+// Dépliants : la hauteur suit, et un second clic repart de là où elle en est.
+if (!reduced) {
+  for (const d of $$('details')) {
+    const summary = d.querySelector('summary');
+    let anim = null;
+    summary.addEventListener('click', (e) => {
+      e.preventDefault();
+      const from = d.offsetHeight;
+      const opening = !d.open || d.classList.contains('closing');
+      anim?.cancel();
+      d.open = true;
+      d.classList.toggle('closing', !opening);
+      d.style.overflow = 'hidden';
+      const to = opening ? d.offsetHeight : summary.offsetHeight + d.offsetHeight - d.clientHeight;
+      const a = (anim = d.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
+      a.onfinish = () => {
+        d.open = opening;
+        d.classList.remove('closing');
+        d.style.overflow = '';
+      };
+    });
+  }
+}
+
+if (navigator.clipboard) {
+  const copy = $('#copy');
+  const label = copy.querySelector('span');
+  copy.hidden = false;
+  copy.addEventListener('click', () =>
+    navigator.clipboard.writeText($('#cmd').textContent).then(
+      () => {
+        label.textContent = 'Copié';
+        showDone(copy, 2000, () => (label.textContent = 'Copier'));
+      },
+      (err) => console.warn('Copie refusée :', err),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +355,7 @@ const TOOLS = {
   },
 };
 
+let current = 'p';
 function playTool(k) {
   running.forEach((a) => a.cancel());
   running = [];
@@ -274,6 +364,13 @@ function playTool(k) {
   const b = document.createElement('b');
   b.textContent = name;
   $('#tool').replaceChildren(b, ` ${text}`);
+  // Le texte arrive du côté de la touche choisie.
+  const order = Object.keys(TOOLS);
+  const side = Math.sign(order.indexOf(k) - order.indexOf(current));
+  current = k;
+  if (!reduced && side) {
+    $('#tool').animate([{ opacity: 0, transform: `translateX(${side * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: OUT });
+  }
   for (const key of $$('.key')) key.setAttribute('aria-pressed', String(key.dataset.key === k));
   play();
 }

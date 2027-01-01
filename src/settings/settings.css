@@ -53,6 +53,7 @@ body {
 }
 
 .nav {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -62,6 +63,7 @@ body {
 }
 
 .nav button {
+  position: relative; /* au-dessus de la pastille */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -77,14 +79,16 @@ body {
   opacity: 0.85;
   transition:
     background-color 120ms ease,
-    opacity 120ms ease;
+    color 160ms ease,
+    opacity 120ms ease,
+    transform 100ms ease;
 }
 .nav button:hover {
   background: var(--color-line);
   opacity: 1;
 }
 .nav button.active {
-  background: rgba(var(--rgb-logo-primary), 0.8);
+  background: transparent;
   color: var(--color-logo-stroke);
   opacity: 1;
 }
@@ -97,6 +101,27 @@ body {
 .nav svg.icon {
   width: 20px;
   height: 20px;
+}
+
+/* Pastille glissante : placée par settings.js. */
+.pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: rgba(var(--rgb-logo-primary), 0.8);
+  pointer-events: none;
+  opacity: 0;
+}
+.pill.on {
+  opacity: 1;
+}
+.pill.ready {
+  transition:
+    transform 240ms var(--ease-pop),
+    width 240ms var(--ease-pop);
+}
+.nav .pill {
+  border-radius: 8px;
 }
 
 /* ---------------- Contenu ---------------- */
@@ -119,15 +144,29 @@ section {
   display: none;
   max-width: 600px;
   margin: 0 auto;
-  animation: fade 220ms ease-out;
+  animation: enter-below 200ms ease-out;
 }
 section.active {
   display: block;
 }
-@keyframes fade {
+section.from-above {
+  animation-name: enter-above;
+}
+@keyframes enter-below {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(8px);
+  }
+}
+@keyframes enter-above {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 
@@ -199,6 +238,7 @@ code {
   color: var(--color-error);
   font-size: var(--text-small);
   padding: 8px 16px;
+  animation: enter-above 180ms ease-out;
 }
 
 /* ---------------- Contrôles ---------------- */
@@ -211,7 +251,13 @@ code {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: filter 120ms ease;
+  transition:
+    filter 120ms ease,
+    background-color 200ms ease,
+    border-color 200ms ease,
+    color 200ms ease,
+    opacity 200ms ease,
+    transform 100ms ease;
 }
 .btn:hover {
   filter: brightness(0.97);
@@ -238,6 +284,11 @@ code {
   letter-spacing: 0.04em;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: 0 0 0 0 rgba(var(--rgb-logo-primary), 0);
+  transition:
+    border-color 180ms ease,
+    box-shadow 220ms ease,
+    transform 100ms ease;
 }
 .kbd-btn:hover {
   border-color: var(--color-logo-primary);
@@ -252,6 +303,7 @@ code {
 }
 
 .segmented {
+  position: relative;
   display: flex;
   padding: 3px;
   gap: 2px;
@@ -261,6 +313,7 @@ code {
   flex-shrink: 0;
 }
 .segmented button {
+  position: relative;
   border: 0;
   background: transparent;
   border-radius: 7px;
@@ -269,10 +322,21 @@ code {
   font-weight: 500;
   cursor: pointer;
   color: var(--color-ink-2);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 100ms ease;
 }
 .segmented button.active {
   background: rgba(var(--rgb-logo-primary), 0.8);
   color: var(--color-logo-stroke);
+}
+/* Choix unique : le fond est porté par la pastille. */
+.segmented[data-setting] button.active {
+  background: transparent;
+}
+.segmented .pill {
+  border-radius: 7px;
 }
 
 .switch {
@@ -332,6 +396,10 @@ code {
   border-radius: 50%;
   background: transparent;
   cursor: pointer;
+  box-shadow: 0 0 0 0 rgba(var(--rgb-logo-primary), 0);
+  transition:
+    box-shadow 180ms ease,
+    transform 100ms ease;
 }
 .swatches button i {
   width: 18px;
@@ -366,6 +434,13 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px solid var(--color-line-strong);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   cursor: pointer;
+  transition: transform 120ms ease;
+}
+input[type="range"]:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.18);
 }
 
 .code-row {
@@ -509,6 +584,15 @@ input[type="range"]::-webkit-slider-thumb {
   margin-left: auto;
   border-radius: 50%;
   background: var(--color-background-ui);
+  animation: pop 320ms var(--ease-pop);
+}
+.nav-dot.seen {
+  animation: none;
+}
+@keyframes pop {
+  from {
+    transform: scale(0);
+  }
 }
 .link {
   border: 0;
@@ -531,8 +615,51 @@ input[type="range"]::-webkit-slider-thumb {
 }
 .update-bar i {
   display: block;
-  width: 0;
+  width: 100%;
   height: 100%;
   background: var(--color-background-ui);
-  transition: width 150ms linear;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 150ms linear;
+}
+
+/* ---------------- Appui ---------------- */
+.nav button:active,
+.btn:not(:disabled):active,
+.kbd-btn:active,
+.segmented button:active,
+.swatches button:active,
+.other-color:active {
+  transform: scale(0.97);
+}
+.other-color {
+  transition: transform 100ms ease;
+}
+
+/* ---------------- Moins d'animations ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .pill.ready,
+  .switch span::after,
+  .update-bar i,
+  input[type="range"]::-webkit-slider-thumb {
+    transition: none;
+  }
+  section,
+  section.from-above,
+  .error-row {
+    animation-name: appear;
+  }
+  .nav-dot {
+    animation: none;
+  }
+  .nav button:active,
+  .btn:not(:disabled):active,
+  .kbd-btn:active,
+  .segmented button:active,
+  .swatches button:active,
+  .other-color:active,
+  input[type="range"]:hover::-webkit-slider-thumb,
+  input[type="range"]:active::-webkit-slider-thumb {
+    transform: none;
+  }
 }

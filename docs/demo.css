@@ -998,10 +998,35 @@
 .fbd .fbd-size i {
   transition: transform 340ms var(--fbd-spring);
 }
+.fbd .fbd-swatch,
+.fbd .fbd-size,
+.fbd .fbd-segb,
+.fbd .fbd-x {
+  transition: transform 100ms ease-out;
+}
 .fbd .fbd-card button.is-down,
-.fbd .fbd-card button:active {
-  transform: scale(0.88);
-  transition-duration: 120ms, 120ms, 90ms;
+.fbd .fbd-card button:not(:disabled):active {
+  transform: scale(0.94);
+  transition-duration: 100ms;
+}
+/* La pilule passe sous les boutons, qui la suivent dans le DOM. */
+.fbd .fbd-group[data-g="tools"] {
+  position: relative;
+}
+.fbd .fbd-slide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 10px;
+  background: var(--fbd-on);
+  pointer-events: none;
+}
+.fbd .fbd-slide.is-glide {
+  transition: transform 220ms var(--fbd-pop);
+}
+.fbd .fbd-group[data-g="tools"] > .fbd-tbtn.is-on,
+.fbd .fbd-group[data-g="tools"] > .fbd-pick > .fbd-tbtn.is-on {
+  background: none;
 }
 .fbd .fbd-tbtn.is-hover {
   background: var(--fbd-wash);
@@ -1089,7 +1114,7 @@
   border-color: var(--fbd-blue);
   background: var(--fbd-blue);
 }
-.fbd .is-stuck .fbd-check::after {
+.fbd .fbd-check::after {
   content: "";
   position: absolute;
   left: 2.6px;
@@ -1098,6 +1123,14 @@
   height: 5px;
   border: solid #fff;
   border-width: 0 1.5px 1.5px 0;
+  opacity: 0;
+  transform: rotate(45deg) scale(0.4);
+  transition:
+    opacity 120ms ease,
+    transform 220ms var(--fbd-spring);
+}
+.fbd .is-stuck .fbd-check::after {
+  opacity: 1;
   transform: rotate(45deg);
 }
 .fbd .fbd-x {
@@ -1180,18 +1213,38 @@
   font-size: 13px;
   line-height: 18px;
   cursor: default;
-  transform-origin: 50% 100%;
-  animation: fbd-in 300ms var(--fbd-pop);
+  /* Le panneau naît du côté de son bouton, même recalé par --dx. */
+  transform-origin: calc(50% - var(--dx, 0px)) 100%;
+  animation: fbd-in 180ms var(--fbd-pop);
 }
 .fbd .is-top .fbd-pop {
   bottom: auto;
   top: calc(100% + 20px);
-  transform-origin: 50% 0;
+  transform-origin: calc(50% - var(--dx, 0px)) 0;
+  animation-name: fbd-in-top;
+}
+/* Sortie : l'attribut hidden est déjà posé, on garde l'image 110 ms sans clics. */
+.fbd .fbd-pop.is-out[hidden] {
+  display: block !important;
+  pointer-events: none;
+  animation: fbd-out 110ms ease-in forwards;
 }
 @keyframes fbd-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.95);
+    transform: translateY(4px) scale(0.97);
+  }
+}
+@keyframes fbd-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@keyframes fbd-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
   }
 }
 .fbd .fbd-spop {
@@ -1285,8 +1338,22 @@
 .fbd .fbd-swatch.is-hover i {
   transform: scale(1.14);
 }
-.fbd .fbd-swatch.is-on {
+.fbd .fbd-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
   box-shadow: 0 0 0 2px var(--fbd-sky);
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    transform 220ms var(--fbd-pop);
+}
+.fbd .fbd-swatch.is-on::after {
+  opacity: 1;
+  transform: none;
 }
 .fbd .fbd-seg {
   flex: 1;
@@ -1507,6 +1574,10 @@
   transform: translate(-50%, 0);
   transition-delay: 0s;
 }
+.fbd .fbd-pill.is-show:active {
+  transform: translate(-50%, 0) scale(0.94);
+  transition-duration: 100ms;
+}
 .fbd .fbd-pill.is-low,
 .fbd .fbd-pill[data-k="try"],
 .fbd .fbd-pill[data-k="resume"] {
@@ -1540,7 +1611,8 @@
 }
 .fbd .fbd-pp:active,
 .fbd .fbd-main:active {
-  transform: scale(0.95);
+  transform: scale(0.94);
+  transition-duration: 100ms;
 }
 .fbd .fbd-chaps {
   flex: 1;

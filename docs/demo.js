@@ -39,9 +39,9 @@
     play: svg('<path d="M7 4.8v14.4a.6.6 0 0 0 .92.5l11.2-7.2a.6.6 0 0 0 0-1L7.92 4.3a.6.6 0 0 0-.92.5z"/>'),
     replay: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   };
-  // Pinceau de la barre de menus : la silhouette du logo, en une couleur.
+  // Icône de la barre de menus : le « f » du logo, en une couleur.
   const BRUSH =
-    '<svg class="fbd-art fbd-mb-brush" viewBox="8 8 48 48" aria-hidden="true"><g stroke-linecap="round" fill="none" stroke="currentColor"><path d="M45 13 33 25" stroke-width="8.5"/><circle cx="24" cy="35" r="8.6" fill="currentColor" stroke="none"/><path d="M29 29l-4 4" stroke-width="8.5"/><path d="M13 51l19-2.5" stroke-width="4.8"/></g></svg>';
+    '<svg class="fbd-art fbd-mb-brush" viewBox="8 8 48 48" aria-hidden="true"><path d="M46.5 16.5C40 11.5 34.5 14.5 33 23.5 31 35.5 30.5 50 21.5 50 12.5 50 12.5 38 25.3 34.4 34 32 42 33.5 49.5 30.2" fill="none" stroke="currentColor" stroke-width="6.2" stroke-linecap="round"/></svg>';
 
   // -------------------------------------------------------------------------
   // Réglages repris de l'app
@@ -781,6 +781,28 @@
   const redoBtn = button('fbd-tbtn fbd-wide', ICONS.redo, `Rétablir (${MOD}⇧Z)`, redo);
   const trashBtn = button('fbd-tbtn', ICONS.trash, 'Tout effacer (C)', () => (selected.size ? deleteSelection() : clearAll()));
   group('actions').append(undoBtn, redoBtn, trashBtn);
+  // Pilule de l'outil actif : une seule, qui glisse d'un bouton à l'autre.
+  const slideEl = document.createElement('i');
+  slideEl.className = 'fbd-slide';
+  group('tools').prepend(slideEl);
+  let slideAt = null;
+  // offsetLeft/Top ignorent les transformations en cours (barre qui arrive, bouton pressé).
+  function placeSlide(jump) {
+    const b = isShapeTool(state.tool) ? shapeBtn : toolBtns[state.tool];
+    if (b === slideAt && !jump) return;
+    let x = 0;
+    let y = 0;
+    for (let el = b; el && el !== slideEl.parentNode; el = el.offsetParent) {
+      x += el.offsetLeft;
+      y += el.offsetTop;
+    }
+    slideEl.classList.toggle('is-glide', !jump && !!slideAt && state.mode === 'draw');
+    slideEl.style.width = `${b.offsetWidth}px`;
+    slideEl.style.height = `${b.offsetHeight}px`;
+    slideEl.style.transform = `translate(${x}px, ${y}px)`;
+    // Pas encore mis en page : on replacera sans glisser.
+    slideAt = b.offsetWidth ? b : null;
+  }
   act(paletteBtn, () => togglePop(colorPop));
   act(stickyBtn, toggleSticky);
   act($('.fbd-x'), exitDraw);
@@ -825,6 +847,7 @@
       toolBtns[id].setAttribute('aria-pressed', String(st.tool === id));
     }
     const onShape = isShapeTool(st.tool);
+    placeSlide();
     shapeBtn.innerHTML = `${ICONS[st.shape.kind]}<span class="fbd-mark"></span>`;
     shapeBtn.classList.toggle('is-on', onShape || !shapePop.hidden);
     shapeBtn.setAttribute('aria-pressed', String(onShape));
@@ -925,16 +948,27 @@
     const open = pop.hidden;
     closePops();
     if (!open) return;
+    pop.classList.remove('is-out');
     pop.hidden = false;
     // Le panneau reste entier dans l'écran.
     pop.style.setProperty('--dx', '0px');
+    // Mesure sans l'animation d'entrée, qui fausserait la boîte.
+    pop.style.animation = 'none';
     const b = box(pop);
+    pop.style.animation = '';
     pop.style.setProperty('--dx', `${Math.max(8 - b.x, Math.min(0, W - 8 - b.x - b.w))}px`);
     updateBar();
   }
   function closePops() {
     if (shapePop.hidden && colorPop.hidden) return false;
-    shapePop.hidden = colorPop.hidden = true;
+    for (const pop of [shapePop, colorPop]) {
+      if (pop.hidden) continue;
+      pop.hidden = true; // l'état change tout de suite, seule l'image s'attarde
+      if (skip || reduced.matches) continue;
+      pop.classList.add('is-out');
+      clearTimeout(pop.fbdOut);
+      pop.fbdOut = setTimeout(() => pop.classList.remove('is-out'), 120);
+    }
     updateBar();
     return true;
   }
@@ -1520,6 +1554,8 @@
     cancelRun();
     if (current) inputUp();
     commitText();
+    letGo();
+    if (!o.keepTool) closePops();
     for (const w of Object.values(wins)) w.el.classList.remove('is-drag');
     who = 'user';
     userPaused = false;
@@ -1683,7 +1719,7 @@
     hand.x = x;
     hand.y = y;
     if (skip) return;
-    const ui = [bar, textbar, shapePop, colorPop].some((el) => el.offsetParent !== null && inBox(box(el), hand, 2));
+    const ui = [bar, textbar, shapePop, colorPop].some((el) => !el.hidden && el.offsetParent !== null && inBox(box(el), hand, 2));
     const ring = state.mode === 'draw' && !ui && (state.tool === 'pen' || isShapeTool(state.tool));
     ghostEl.classList.toggle('is-ring', ring);
     ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -1692,7 +1728,7 @@
   // Survol des boutons par la main de la démo.
   let hover = null;
   function hoverAt(ui) {
-    const b = ui && $$('.fbd-card button, .fbd-pop button').find((el) => el.offsetParent && inBox(box(el), hand));
+    const b = ui && $$('.fbd-card button, .fbd-pop button').find((el) => el.offsetParent && !el.closest('[hidden]') && inBox(box(el), hand));
     if (b === hover) return;
     if (hover) hover.classList.remove('is-hover');
     hover = b || null;
@@ -1812,6 +1848,14 @@
   const DUR = [3250, 4600, 7000, 10900];
   const T = (name) => $(`[data-t="${name}"]`);
 
+  // La main de la démo lâche les boutons : ni survol ni appui ne restent collés.
+  function letGo() {
+    up();
+    for (const b of $$('.fbd-card button.is-down')) b.classList.remove('is-down');
+    if (hover) hover.classList.remove('is-hover');
+    hover = null;
+  }
+
   function hardReset() {
     endFade();
     current = edit = erasing = gesture = press = null;
@@ -1829,9 +1873,7 @@
     closePops();
     showKeys(null);
     setPill('');
-    up();
-    if (hover) hover.classList.remove('is-hover');
-    hover = null;
+    letGo();
     homeBar();
     updateBar();
     invalidate();
@@ -1984,7 +2026,7 @@
       const far = Math.min(n.sc.scrollHeight - n.sc.clientHeight, l.y - a.y - 38 - (narrow ? 12 : 16));
       const mid = Math.min(far, c.h * 0.2);
       for (const [f, t2, ms] of [[0, mid, 460], [mid, far, 560], [far, 0, 760]]) {
-        await tween(ms, (t) => (n.sc.scrollTop = lerp(f, t2, 1 - Math.pow(1 - t, 3))));
+        await tween(ms, (t) => (n.sc.scrollTop = lerp(f, t2, jerk(t))));
         await wait(f === mid ? 360 : 90);
       }
       await wait(260);
@@ -2124,6 +2166,7 @@
       undoStack = undoStack.map((l) => l.map(fit));
       redoStack = [];
     }
+    placeSlide(true);
     homeBar();
     restack();
     invalidate();

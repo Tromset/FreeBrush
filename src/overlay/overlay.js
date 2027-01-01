@@ -1801,7 +1801,9 @@ function buildBar() {
   }
   buildShapePop();
   buildSticky();
-
+  tools.prepend(toolPill);
+  // La barre apparaît ou change de taille : la pastille se recale.
+  new ResizeObserver(() => movePill(true)).observe(tools);
 
   const sizes = $('#sizes');
   SIZES.forEach((sz, i) => {
@@ -1949,9 +1951,32 @@ function pickSize(sz) {
   applyToSelection((s) => (s.tool === 'text' || s.size === sz ? s : { ...s, size: sz }));
 }
 
+// Pastille de l'outil actif. Elle glisse d'un bouton à l'autre (transition CSS,
+// interruptible) ; à sa première apparition elle est posée directement.
+const toolPill = document.createElement('i');
+toolPill.className = 'tool-pill';
+let pillTarget = null;
+
+function movePill(force = false) {
+  const tools = $('#tools');
+  const b = tools.querySelector(':scope > .active, :scope > .shapepick > .active');
+  const shown = toolPill.classList.contains('on');
+  // Rien à mesurer si la cible n'a pas changé (updateBar passe souvent).
+  if (!force && shown && b === pillTarget) return;
+  pillTarget = b;
+  if (!b || !tools.offsetWidth) return toolPill.classList.remove('on');
+  // offsetLeft ignore les transform ; le bouton Formes est dans son propre bloc.
+  const x = b.parentElement === tools ? b.offsetLeft : b.parentElement.offsetLeft;
+  toolPill.style.transform = `translateX(${x}px)`;
+  if (shown) return;
+  void toolPill.offsetWidth;
+  toolPill.classList.add('on');
+}
+
 function updateBar() {
   for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('active', b.dataset.tool === state.tool);
   updateShapeButton();
+  movePill();
   updateStickyButton();
   for (const b of document.querySelectorAll('[data-color]')) b.classList.toggle('active', COLORS.same(b.dataset.color, state.color));
   updatePaletteButton();
@@ -2255,6 +2280,8 @@ async function openFontPop() {
 }
 
 function closeFontPop() {
+  // Le panneau s'attarde le temps du fondu : il ne doit pas garder le clavier.
+  if (fontPop.contains(document.activeElement)) document.activeElement.blur();
   fontPop.hidden = true;
 }
 
@@ -2612,7 +2639,10 @@ function renderColorPop() {
 // Le panneau reste dans l'écran, même si la barre est près d'un bord.
 function placeColorPop() {
   colorPop.style.setProperty('--dx', '0px');
+  // Mesure sans l'animation d'entrée, qui réduit et décale le panneau.
+  colorPop.style.animation = 'none';
   const r = colorPop.getBoundingClientRect();
+  colorPop.style.animation = '';
   const dx = Math.max(8 - r.left, Math.min(0, window.innerWidth - 8 - r.right));
   colorPop.style.setProperty('--dx', `${dx}px`);
 }
@@ -2913,7 +2943,10 @@ function drawShapePreview(k) {
 
 function placePop(el) {
   el.style.setProperty('--dx', '0px');
+  // Mesure sans l'animation d'entrée, qui réduit et décale le panneau.
+  el.style.animation = 'none';
   const r = el.getBoundingClientRect();
+  el.style.animation = '';
   const dx = Math.max(8 - r.left, Math.min(0, window.innerWidth - 8 - r.right));
   el.style.setProperty('--dx', `${dx}px`);
 }
