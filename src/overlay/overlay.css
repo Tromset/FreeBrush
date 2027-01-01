@@ -189,7 +189,8 @@ body.moving-bar .grip {
   cursor: pointer;
   transition:
     background-color 120ms ease,
-    color 120ms ease;
+    color 120ms ease,
+    transform 100ms ease-out;
 }
 .tbtn:hover {
   background: var(--s-hair);
@@ -205,6 +206,37 @@ body.moving-bar .grip {
   background: transparent;
 }
 
+/* Outil actif : une seule pastille qui glisse derrière les boutons (placée en JS). */
+#tools {
+  position: relative;
+}
+#tools > .tbtn {
+  position: relative;
+}
+.tool-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: rgba(var(--rgb-logo-primary), 0.8);
+  pointer-events: none;
+  opacity: 0;
+}
+.tool-pill.on {
+  opacity: 1;
+  transition: transform 220ms var(--ease-pop);
+}
+#tools > .tbtn.active,
+#shape-btn.active {
+  background: transparent;
+  /* L'icône fonce quand la pastille arrive. */
+  transition:
+    color 120ms ease 50ms,
+    transform 100ms ease-out;
+}
+
 .swatch {
   width: 24px;
   height: 24px;
@@ -215,6 +247,10 @@ body.moving-bar .grip {
   background: transparent;
   cursor: pointer;
   padding: 0;
+  box-shadow: 0 0 0 2px transparent;
+  transition:
+    box-shadow 120ms ease,
+    transform 100ms ease-out;
 }
 .swatch i {
   width: 16px;
@@ -240,6 +276,9 @@ body.moving-bar .grip {
   border-radius: var(--radius-control);
   background: transparent;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 100ms ease-out;
 }
 .size:hover {
   background: var(--s-hair);
@@ -247,6 +286,7 @@ body.moving-bar .grip {
 .size i {
   border-radius: 50%;
   background: var(--s-muted);
+  transition: background-color 150ms ease;
 }
 .size.active i {
   background: var(--s-accent);
@@ -264,6 +304,9 @@ body.moving-bar .grip {
   background: var(--s-hair);
   color: var(--s-muted);
   cursor: pointer;
+  transition:
+    color 120ms ease,
+    transform 100ms ease-out;
 }
 .sx:hover {
   color: var(--color-text);
@@ -272,6 +315,17 @@ body.moving-bar .grip {
   width: 13px;
   height: 13px;
   stroke-width: 2.5;
+}
+
+/* Appui : le bouton s'enfonce un peu. */
+.tbtn:active:not(:disabled),
+.swatch:active,
+.size:active,
+.sx:active,
+.fbtn:active,
+.cp-segbtn:active,
+.cp-link:active {
+  transform: scale(0.94);
 }
 
 /* Petites puces d'info (aide, épaisseur). */
@@ -284,6 +338,7 @@ body.moving-bar .grip {
   border: 1px solid var(--s-border);
   border-radius: 999px;
   padding: 5px 12px;
+  height: 28px; /* même vide : la marge négative ci-dessous compte dessus */
   opacity: 0;
   transform: translateY(4px);
   transition:
@@ -301,11 +356,14 @@ body.moving-bar .grip {
   font-weight: 600;
   color: var(--s-muted);
 }
-#toast:not(.show) {
-  position: absolute;
+/* Puce éteinte : ne prend plus de place (28px + 8px d'écart) mais s'efface là où
+   elle était, sans sauter en haut de la colonne. */
+.chip:not(.show) {
+  margin-top: -36px;
 }
-#hint:not(.show) {
-  position: absolute;
+.ov-stage.top .chip:not(.show) {
+  margin-top: 0;
+  margin-bottom: -36px;
 }
 
 /* ---------------- Texte ---------------- */
@@ -455,6 +513,9 @@ body.drawing.mouse-tool #frame {
   color: var(--color-text);
   font-size: 14px;
   cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    transform 100ms ease-out;
 }
 .fbtn:hover {
   background: rgba(var(--rgb-mid-gray), 0.18);
@@ -483,14 +544,13 @@ body.drawing.mouse-tool #frame {
   border: 1px solid var(--s-border);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
   overflow: hidden;
-  animation: scard-pop 260ms var(--ease-pop);
-}
-.fpop[hidden] {
-  display: none;
+  transform-origin: 60px 100%;
+  animation: pop-in 180ms var(--ease-pop);
 }
 .ov-stage.top .fpop {
   bottom: auto;
   top: calc(100% + 14px);
+  transform-origin: 60px 0;
 }
 .fsearch {
   display: flex;
@@ -646,14 +706,46 @@ body.drawing.mouse-tool #frame {
   color: var(--color-text);
   font-size: var(--text-small);
   line-height: 18px;
-  animation: scard-pop 260ms var(--ease-pop);
-}
-.cpop[hidden] {
-  display: none;
+  /* L'animation part du bouton, même quand le panneau est recalé (--dx). */
+  transform-origin: calc(50% - var(--dx, 0px)) 100%;
+  animation: pop-in 180ms var(--ease-pop);
 }
 .ov-stage.top .cpop {
   bottom: auto;
   top: calc(100% + 14px);
+  transform-origin: calc(50% - var(--dx, 0px)) 0;
+}
+
+/* Panneaux : entrée depuis le bouton, sortie en fondu. « hidden » reste l'état lu par le
+   JS ; seul l'affichage s'attarde 110ms, déjà insensible au pointeur. */
+.fpop,
+.cpop {
+  --from: 4px;
+}
+.ov-stage.top .fpop,
+.ov-stage.top .cpop {
+  --from: -4px;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--from)) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fpop[hidden],
+.cpop[hidden] {
+  display: flex !important;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  animation: none;
+  transition:
+    opacity 110ms ease-out,
+    visibility 0s linear 110ms;
 }
 
 .cp-main {
@@ -922,6 +1014,7 @@ body.drawing.mouse-tool #frame {
   font-size: var(--text-label);
   cursor: pointer;
   white-space: nowrap;
+  transition: transform 100ms ease-out;
 }
 .cp-segbtn:hover {
   color: var(--color-text);
@@ -940,6 +1033,7 @@ body.drawing.mouse-tool #frame {
   color: var(--s-muted);
   font-size: var(--text-label);
   cursor: pointer;
+  transition: transform 100ms ease-out;
 }
 .cp-link:hover {
   background: var(--s-hair);
@@ -1052,7 +1146,7 @@ body.drawing.mouse-tool #frame {
   background: var(--color-background-ui);
 }
 /* Coche dessinée en CSS (la CSP de l'overlay refuse les images data:). */
-.stickybtn.on .scheck::after {
+.stickybtn .scheck::after {
   content: '';
   position: absolute;
   left: 2.6px;
@@ -1061,5 +1155,49 @@ body.drawing.mouse-tool #frame {
   height: 5px;
   border: solid #fff;
   border-width: 0 1.5px 1.5px 0;
+  opacity: 0;
+  transform: rotate(45deg) scale(0.5);
+  transition:
+    opacity 120ms ease,
+    transform 160ms var(--ease-pop);
+}
+.stickybtn.on .scheck::after {
+  opacity: 1;
   transform: rotate(45deg);
+}
+
+/* Animations réduites : plus de mouvement, les états changent aussitôt. */
+@media (prefers-reduced-motion: reduce) {
+  body.drawing .scard,
+  body.drawing #textbar,
+  .fpop,
+  .cpop {
+    animation: none !important;
+  }
+  .tool-pill.on,
+  .tbtn,
+  .swatch,
+  .swatch i,
+  .size,
+  .sx,
+  .fbtn,
+  .cp-segbtn,
+  .cp-link,
+  .cp-knob,
+  .stickybtn .scheck::after {
+    transition: none !important;
+  }
+  .tbtn:active:not(:disabled),
+  .swatch:active,
+  .size:active,
+  .sx:active,
+  .fbtn:active,
+  .cp-segbtn:active,
+  .cp-link:active {
+    transform: none;
+  }
+  .chip {
+    transform: none;
+    transition: opacity 200ms ease-out;
+  }
 }

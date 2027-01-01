@@ -57,7 +57,7 @@
           FreeBrush pose un calque par-dessus toutes tes fenêtres. Entoure, flèche, écris, puis reprends ton travail.
         </p>
         <a class="download" href="/telecharger">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fall" d="M12 3v12m-5-5 5 5 5-5" /><path d="M4 20h16" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fall" d="M12 3v12m-5-5 5 5 5-5" /><path class="check" pathLength="1" d="M5 9.5l5 5L19 4.5" /><path d="M4 20h16" /></svg>
           <span data-release="label">Télécharger pour Mac</span>
         </a>
         <p class="meta" data-release="meta">Gratuit. macOS 12 et plus, Apple Silicon et Intel.</p>
@@ -141,7 +141,13 @@
         <details>
           <summary>macOS dit que l’app est «&nbsp;endommagée&nbsp;»</summary>
           <p>Ouvre le Terminal, colle cette ligne, puis relance FreeBrush. C’est à faire une seule fois.</p>
-          <pre class="notranslate"><code>xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
+          <div class="cmd">
+            <pre class="notranslate"><code id="cmd">xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
+            <button id="copy" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15.5A2.5 2.5 0 0 1 4 13.5v-7A2.5 2.5 0 0 1 6.5 4h7a2.5 2.5 0 0 1 2 1" /></g><path class="check" pathLength="1" d="M5 12.5l5 5L19.5 7" /></svg>
+              <span aria-live="polite">Copier</span>
+            </button>
+          </div>
         </details>
         <details>
           <summary>Rester à jour</summary>
@@ -160,7 +166,7 @@
       <canvas class="paint" id="end-paint" aria-hidden="true"></canvas>
       <h2>À toi de dessiner</h2>
       <a class="download" href="/telecharger">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fall" d="M12 3v12m-5-5 5 5 5-5" /><path d="M4 20h16" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="fall" d="M12 3v12m-5-5 5 5 5-5" /><path class="check" pathLength="1" d="M5 9.5l5 5L19 4.5" /><path d="M4 20h16" /></svg>
         <span data-release="label">Télécharger pour Mac</span>
       </a>
       <footer>

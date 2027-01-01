@@ -42,17 +42,21 @@ window.FB_ICONS = (() => {
   };
 })();
 
-// Logo : pinceau bleu ciel au contour marine, même géométrie que l'icône de l'app.
-window.FB_LOGO = (size = 28) => `
+// Logo : le coup de peinture en « f » de l'icône (même tracé que scripts/make-icon.js),
+// en bleu ciel au contour marine. La barre repasse par-dessus la hampe.
+window.FB_LOGO = (size = 28) => {
+  const stem = 'M46.5 16.5C40 11.5 34.5 14.5 33 23.5 31 35.5 30.5 50 21.5 50';
+  const loop = 'C12.5 50 12.5 38 25.3 34.4';
+  const bar = 'C34 32 42 33.5 49.5 30.2';
+  const line = (d, color, width, cap = 'round') =>
+    `<path d="${d}" stroke="var(--color-logo-${color})" stroke-width="${width}" stroke-linecap="${cap}"/>`;
+  return `
 <svg width="${size}" height="${size}" viewBox="8 8 48 48" aria-hidden="true" class="logo">
-  <g stroke-linecap="round" fill="none">
-    <path d="M44 14 30 28" stroke="var(--color-logo-stroke)" stroke-width="12.6"/>
-    <circle cx="24" cy="36" r="9.8" fill="var(--color-logo-stroke)"/>
-    <path d="M24 36 17 45" stroke="var(--color-logo-stroke)" stroke-width="7.6"/>
-    <path d="M14 51 31 48.5" stroke="var(--color-logo-stroke)" stroke-width="8.4"/>
-    <path d="M44 14 30 28" stroke="var(--color-logo-primary)" stroke-width="9"/>
-    <circle cx="24" cy="36" r="8" fill="var(--color-logo-primary)"/>
-    <path d="M24 36 17 45" stroke="var(--color-logo-primary)" stroke-width="4"/>
-    <path d="M14 51 31 48.5" stroke="var(--color-logo-primary)" stroke-width="4.8"/>
+  <g fill="none" stroke-linejoin="round">
+    ${line(stem + loop + bar, 'stroke', 12)}
+    ${line(stem, 'primary', 7.6)}
+    ${line(`M15.2 43.5C15.7 40.1 18.9 36.2 25.3 34.4${bar}`, 'stroke', 12, 'butt')}
+    ${line(`M21.5 50${loop}${bar}`, 'primary', 7.6)}
   </g>
 </svg>`;
+};

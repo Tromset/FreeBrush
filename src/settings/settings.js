@@ -19,10 +19,42 @@ for (const el of $$('[data-icon]')) {
   el.innerHTML = el.dataset.icon === 'logo' ? window.FB_LOGO(22) : ICONS[el.dataset.icon];
 }
 
+// Pastille décorative qui glisse jusqu'au bouton actif (menu et contrôles segmentés).
+function movePill(box, instant) {
+  const pill = box.querySelector(':scope > .pill');
+  const b = box.querySelector('button.active');
+  // Masqué ou sans choix actif : le prochain placement se fera sans glissement.
+  if (!box.offsetWidth || !b) return pill.classList.remove('on', 'ready');
+  if (instant) pill.classList.remove('ready');
+  pill.style.width = `${b.offsetWidth}px`;
+  pill.style.height = `${b.offsetHeight}px`;
+  pill.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+  pill.classList.add('on');
+  if (!pill.classList.contains('ready')) {
+    pill.offsetWidth; // fige la position avant d'activer la transition
+    pill.classList.add('ready');
+  }
+}
+// Se déclenche aussi quand une section masquée redevient visible.
+const pillSizes = new ResizeObserver((entries) => entries.forEach((e) => movePill(e.target, true)));
+for (const box of $$('#nav, .segmented[data-setting]')) {
+  const pill = document.createElement('i');
+  pill.className = 'pill';
+  pill.setAttribute('aria-hidden', 'true');
+  box.prepend(pill);
+  pillSizes.observe(box);
+}
+
 function showSection(id) {
-  if (!document.getElementById(id)) return;
+  const next = document.getElementById(id);
+  if (!next) return;
+  // Sens du glissement : vers le bas de la liste, la section arrive d'en bas.
+  const all = [...$$('section')];
+  const prev = all.findIndex((s) => s.classList.contains('active'));
+  if (all[prev] !== next) next.classList.toggle('from-above', all.indexOf(next) < prev);
   for (const b of $$('#nav button')) b.classList.toggle('active', b.dataset.section === id);
   for (const s of $$('section')) s.classList.toggle('active', s.id === id);
+  movePill($('#nav'));
 }
 for (const btn of $$('#nav button')) {
   btn.addEventListener('click', () => showSection(btn.dataset.section));
@@ -194,7 +226,11 @@ function renderSwatches() {
   if (color && !palette.some((c) => COLORS.same(c, color))) {
     list.push(swatch(color, `Couleur personnalisée · #${color.slice(1).toUpperCase()}`));
   }
-  swatches.replaceChildren(...list, otherColor);
+  // On ne reconstruit que si les couleurs changent : l'anneau peut ainsi faire sa transition.
+  const old = [...swatches.querySelectorAll('button')];
+  if (old.map((b) => b.dataset.color).join() !== list.map((b) => b.dataset.color).join()) {
+    swatches.replaceChildren(...list, otherColor);
+  }
   for (const b of swatches.querySelectorAll('button')) b.classList.toggle('active', COLORS.same(b.dataset.color, color));
   if (color) otherInput.value = color;
   $('#palette-reset').disabled = palette.every((c, i) => COLORS.same(c, COLORS.DEFAULT_PALETTE[i]));
@@ -343,6 +379,7 @@ function render() {
       const free = seg.dataset.setting === 'toolbarPosition' && settings.toolbarSpot;
       b.classList.toggle('active', !free && settings[seg.dataset.setting] === b.dataset.value);
     }
+    movePill(seg);
   }
   for (const input of $$('input[type=checkbox][data-setting]')) input.checked = !!settings[input.dataset.setting];
   renderSwatches();
@@ -385,10 +422,15 @@ const updateBtn = $('#update-btn');
 const updateBar = $('#update-bar');
 
 function renderUpdate(state, desc, { title = 'Mise à jour', button = 'Rechercher', manual = false } = {}) {
+  // Léger fondu quand le titre ou la description change.
+  const setSoft = (el, text) => {
+    if (el.textContent !== text) el.animate([{ opacity: 0.2 }, { opacity: 1 }], 200);
+    el.textContent = text;
+  };
   update.state = state;
   const busy = state === 'checking' || state === 'installing';
-  $('#update-title').textContent = title;
-  $('#update-desc').textContent = desc;
+  setSoft($('#update-title'), title);
+  setSoft($('#update-desc'), desc);
   $('#update-page').hidden = !manual;
   $('#update-dot').hidden = !update.info?.available;
   updateBar.hidden = state !== 'installing';
@@ -417,7 +459,7 @@ async function checkUpdate() {
 
 async function installUpdate() {
   const title = `Installation de FreeBrush ${update.info.latest}`;
-  updateBar.firstElementChild.style.width = '0%';
+  updateBar.firstElementChild.style.transform = 'scaleX(0)';
   renderUpdate('installing', 'Téléchargement…', { title, button: 'Installer' });
   try {
     await api.installUpdate();
@@ -428,10 +470,12 @@ async function installUpdate() {
 
 api.onUpdateProgress(({ step, percent }) => {
   if (update.state !== 'installing') return;
-  updateBar.firstElementChild.style.width = `${percent}%`;
+  updateBar.firstElementChild.style.transform = `scaleX(${percent / 100})`;
   $('#update-desc').textContent =
     step === 'download' ? `Téléchargement… ${percent} %` : step === 'install' ? 'Vérification et installation…' : 'Relance…';
 });
+// La pastille du menu ne rebondit qu'à sa première apparition.
+$('#update-dot').addEventListener('animationend', (e) => e.target.classList.add('seen'));
 updateBtn.addEventListener('click', () => (update.info?.available ? installUpdate() : checkUpdate()));
 $('#update-page').addEventListener('click', () => api.openUpdatePage());
 if (isMac) {

@@ -1,132 +1,140 @@
 #!/usr/bin/env node
 // Dessine l'icône de l'app en code (pas de fichier source binaire) et l'écrit en PNG
 // 1024x1024 dans build/icon.png. `npm run icons` en tire ensuite les icônes de Tauri
-// (src-tauri/icons, .icns compris). L'icône de la barre de menus est dessinée par
-// le cœur Rust (src-tauri/src/icons.rs).
+// (src-tauri/icons, .icns compris) et celle du site (docs/icon.png).
+//
+// Le logo : un seul coup de peinture, avec une boucle, qui écrit le « f » de FreeBrush.
+// Le même tracé sert dans la fenêtre de réglages (src/shared/icons.js), la barre de menus
+// (src-tauri/src/icons.rs) et la démo du site (docs/demo.js) : les changer ensemble.
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 
-const SKY = [141, 185, 255];
-const PAPER = [251, 251, 251];
+// Courbes de Bézier dans un repère 64x64 : crochet, hampe, boucle, barre.
+const CURVES = [
+  [40, 11.5, 34.5, 14.5, 33, 23.5],
+  [31, 35.5, 30.5, 50, 21.5, 50],
+  [12.5, 50, 12.5, 38, 25.3, 34.4],
+  [34, 32, 42, 33.5, 49.5, 30.2],
+];
+const STEPS = 28;
+const POINTS = [[46.5, 16.5]];
+for (const c of CURVES) {
+  const [x0, y0] = POINTS[POINTS.length - 1];
+  const [x1, y1, x2, y2, x3, y3] = c;
+  for (let i = 1; i <= STEPS; i++) {
+    const t = i / STEPS, u = 1 - t;
+    const mix = (a, b, c, d) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+    POINTS.push([mix(x0, x1, x2, x3), mix(y0, y1, y2, y3)]);
+  }
+}
+const LENGTHS = [0];
+for (let i = 1; i < POINTS.length; i++) {
+  LENGTHS.push(LENGTHS[i - 1] + Math.hypot(POINTS[i][0] - POINTS[i - 1][0], POINTS[i][1] - POINTS[i - 1][1]));
+}
+const TOTAL = LENGTHS[LENGTHS.length - 1];
 
-function segDist(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, v) => {
+  const t = clamp((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+// Bruit lisse à une dimension, toujours le même d'une exécution à l'autre.
+const hash = (n) => {
+  const v = Math.sin(n * 127.1 + 3.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+const noise = (v) => {
+  const i = Math.floor(v);
+  return hash(i) + (hash(i + 1) - hash(i)) * smooth(0, 1, v - i);
+};
+
+// La main appuie au départ, allège dans la hampe et reprend dans la boucle.
+const radius = (s) => 4.05 - 0.55 * Math.sin(Math.PI * clamp(s / 0.5)) + 0.2 * smooth(0.5, 0.75, s);
+
+// Point le plus proche sur le tracé, entre les indices a et b : distance au bord,
+// avancée s (0 à 1) et place v dans la largeur (-1 à 1).
+function nearest(x, y, a, b) {
+  let d = Infinity, s = 0, v = 0;
+  for (let i = a; i < b; i++) {
+    const [ax, ay] = POINTS[i], [bx, by] = POINTS[i + 1];
+    const dx = bx - ax, dy = by - ay;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy));
+    const ex = x - ax - t * dx, ey = y - ay - t * dy;
+    const q = (LENGTHS[i] + t * (LENGTHS[i + 1] - LENGTHS[i])) / TOTAL;
+    const r = radius(q);
+    const e = Math.hypot(ex, ey) - r;
+    if (e < d) {
+      d = e;
+      s = q;
+      v = (dx * ey - dy * ex) / Math.hypot(dx, dy) / r;
+    }
+  }
+  return { d, s, v };
+}
+function tileDist(x, y) {
+  const r = 11.8;
+  const qx = Math.abs(x - 32) - (25.8 - r), qy = Math.abs(y - 32) - (25.8 - r);
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-// Géométrie du pinceau dans un repère 64x64.
-function brushBody(x, y) {
-  return Math.min(
-    segDist(x, y, 44, 14, 30, 28) - 4.5, // manche
-    Math.hypot(x - 24, y - 36) - 8, // touffe
-    segDist(x, y, 24, 36, 17, 45) - 2 // pointe
-  );
-}
-function brushStroke(x, y) {
-  return segDist(x, y, 14, 51, 31, 48.5) - 2.4; // trace de peinture
-}
-function roundedRect(x, y, x0, y0, x1, y1, r) {
-  const cx = Math.max(x0 + r, Math.min(x, x1 - r));
-  const cy = Math.max(y0 + r, Math.min(y, y1 - r));
-  const inside = x > x0 && x < x1 && y > y0 && y < y1;
-  const d = Math.hypot(x - cx, y - cy) - r;
-  if (inside && x > x0 + r && x < x1 - r) return -Math.min(y - y0, y1 - y);
-  if (inside && y > y0 + r && y < y1 - r) return -Math.min(x - x0, x1 - x);
-  return d;
+const TOP = [86, 148, 255];
+const BOTTOM = [26, 76, 214];
+const SHADOW = [10, 34, 112];
+const PAINT = [255, 255, 255];
+const STREAK = [176, 203, 255];
+
+// Couleur de la peinture : sillons du pinceau, et un peu de volume d'un côté du trait.
+function paint(s, v) {
+  const grain = noise(v * 6 + 40 + noise(s * 7) * 0.6) * 0.5 + noise(v * 15 + 90 + s * 4) * 0.5;
+  const side = smooth(0.35, 1, -v) * 0.45;
+  return mix3(PAINT, STREAK, clamp(smooth(0.5, 0.95, grain) * 0.6 * smooth(1, 0.7, Math.abs(v)) + side));
 }
 
-// Rasterise des calques {sdf, color} (unités de conception) en RVBA.
-function raster(units, scale, layers) {
-  const px = Math.round(units * scale);
+function appIcon(px = 1024) {
   const buf = Buffer.alloc(px * px * 4);
+  const scale = px / 64;
+  const FIT = 0.92; // le tracé laisse de l'air autour de lui
+  const LOOP = STEPS * 2; // la boucle et la barre passent par-dessus la hampe
+  const cover = (d, k = 1) => clamp(0.5 - d * scale * k);
   for (let j = 0; j < px; j++) {
     for (let i = 0; i < px; i++) {
       const x = (i + 0.5) / scale, y = (j + 0.5) / scale;
-      let r = 0, g = 0, b = 0, a = 0;
-      for (const layer of layers) {
-        const cov = Math.max(0, Math.min(1, 0.5 - layer.sdf(x, y) * scale));
-        if (!cov) continue;
-        const [lr, lg, lb, la = 1] = layer.color;
-        const sa = cov * la;
-        r = lr * sa + r * (1 - sa);
-        g = lg * sa + g * (1 - sa);
-        b = lb * sa + b * (1 - sa);
-        a = sa + a * (1 - sa);
-      }
-      // RVBA non prémultiplié, pour le PNG.
+      const tile = cover(tileDist(x, y));
+      if (!tile) continue;
+      let c = mix3(TOP, BOTTOM, smooth(4, 60, y * 0.85 + x * 0.15));
+      // Liseré de lumière en haut de la tuile.
+      c = mix3(c, PAINT, smooth(-0.45, 0, tileDist(x, y)) * smooth(16, 6, y) * 0.3);
+      const over = (color, a) => (c = mix3(c, color, a));
+
+      const gx = (x - 32) / FIT + 32.25, gy = (y - 32) / FIT + 32.1;
+      const near = nearest(gx - 0.3, gy - 1.5, 0, POINTS.length - 1);
+      over(SHADOW, 0.42 * smooth(2.6, -1.6, near.d));
+      const under = nearest(gx, gy, 0, LOOP);
+      const upper = nearest(gx, gy, LOOP, POINTS.length - 1);
+      const stem = cover(under.d, FIT);
+      over(paint(under.s, under.v), stem);
+      // Ombre de la barre sur la hampe, seulement au croisement.
+      const fall = nearest(gx, gy - 0.9, STEPS * 3 - 6, POINTS.length - 1);
+      over(SHADOW, stem * 0.5 * smooth(2.1, -0.6, fall.d) * smooth(24, 28, gx));
+      // Le pinceau sèche au bout de la barre : les poils se séparent.
+      const dry = smooth(0.84, 1, upper.s);
+      const past = gx > 49.5 ? (gx - 49.5) / 4 : 0;
+      // Coupe nette au raccord avec la hampe, dont le bout rond est caché dessous.
+      const joint = upper.s > LENGTHS[LOOP] / TOTAL ? 1 : 0;
+      const hair = noise(upper.v * 6 + 12 + upper.s * 2) * 0.55 + noise(upper.v * 14 + 31) * 0.45;
+      const keep = smooth(-0.12, 0.12, hair + 0.55 - dry * 0.85 - past * 0.55);
+      over(paint(upper.s, upper.v), cover(upper.d, FIT) * keep * joint);
+
       const o = (j * px + i) * 4;
-      buf[o] = a ? Math.round(r / a) : 0;
-      buf[o + 1] = a ? Math.round(g / a) : 0;
-      buf[o + 2] = a ? Math.round(b / a) : 0;
-      buf[o + 3] = Math.round(a * 255);
+      for (let k = 0; k < 3; k++) buf[o + k] = Math.round(c[k]);
+      buf[o + 3] = Math.round(tile * 255);
     }
   }
   return { buf, px };
 }
-
-// --- Icône de l'app : même recette que celle de Handy (tuile bleue, mascotte
-// blanche au contour noir, ombre grise, petite tête), mais avec un pinceau.
-const INK = [22, 20, 21];
-const SHADE = [214, 214, 214];
-const METAL = [232, 230, 231];
-const PAINT = [37, 99, 235];
-
-// Cône arrondi (rayon interpolé le long du segment).
-function cone(x, y, ax, ay, ra, bx, by, rb) {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) - (ra + (rb - ra) * t);
-}
-function ellipse(x, y, cx, cy, rx, ry) {
-  return (Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
-}
-const handle = (x, y) => cone(x, y, 49, 11, 3.3, 38.5, 21.5, 4.3);
-const ferrule = (x, y) => segDist(x, y, 38, 22, 32.5, 27.5) - 5.6;
-const bristles = (x, y) => cone(x, y, 29, 31, 9.6, 14.5, 46.5, 1.4);
-// Trace de peinture ondulée (polyligne sur une sinusoïde).
-const WAVE = Array.from({ length: 13 }, (_, i) => {
-  const x = 12.5 + i * 3.2;
-  return [x, 50.5 - i * 0.35 + 2 * Math.sin(i * 0.62)];
-});
-const swoosh = (x, y) => {
-  let d = Infinity;
-  for (let i = 0; i < WAVE.length - 1; i++) {
-    d = Math.min(d, segDist(x, y, WAVE[i][0], WAVE[i][1], WAVE[i + 1][0], WAVE[i + 1][1]));
-  }
-  return d - 2.4;
-};
-const smile = (x, y) => {
-  if (y < 37.2) return 9;
-  return Math.abs(Math.hypot(x - 26.2, y - 36.6) - 2.3) - 0.55;
-};
-
-function appIcon(scale = 8) {
-  const o = 1.35; // épaisseur du contour
-  const k = 0.8; // la mascotte est réduite pour rester dans la tuile
-  const fit = (sdf) => (x, y) => sdf((x - 32) / k + 31.5, (y - 32) / k + 31.5) * k;
-  const line = (sdf) => (x, y) => sdf(x, y) - o;
-  const tile = (x, y) => roundedRect(x, y, 6, 6, 58, 58, 12);
-  const mascot = [
-    { sdf: line(swoosh), color: INK },
-    { sdf: swoosh, color: PAINT },
-    { sdf: line(handle), color: INK },
-    { sdf: handle, color: PAPER },
-    { sdf: (x, y) => Math.max(handle(x, y), -handle(x + 1.6, y + 0.4)), color: SHADE },
-    { sdf: line(ferrule), color: INK },
-    { sdf: ferrule, color: METAL },
-    { sdf: (x, y) => segDist(x, y, 35.6, 21.4, 39.2, 25) - 0.45, color: INK },
-    { sdf: line(bristles), color: INK },
-    { sdf: bristles, color: PAPER },
-    { sdf: (x, y) => Math.max(bristles(x, y), -bristles(x + 2, y + 1.4)), color: SHADE },
-    { sdf: (x, y) => ellipse(x, y, 23.4, 31.6, 1.25, 2.1), color: INK },
-    { sdf: (x, y) => ellipse(x, y, 29.2, 31.6, 1.25, 2.1), color: INK },
-    { sdf: smile, color: INK },
-  ].map((l) => ({ ...l, sdf: fit(l.sdf) }));
-  return raster(64, scale, [{ sdf: tile, color: SKY }, ...mascot]);
-}
-
 
 // PNG minimal : en-tête, IHDR, IDAT (zlib), IEND.
 function crc32(buf) {
@@ -161,15 +169,17 @@ function png({ buf, px }) {
   ]);
 }
 
-// `--prune` (après `tauri icon`) : on ne garde que les icônes utiles sur Mac.
+// `--prune` (après `tauri icon`) : on ne garde que les icônes utiles sur Mac, et le site
+// reprend la sienne.
 if (process.argv.includes('--prune')) {
   const dir = path.join(__dirname, '..', 'src-tauri', 'icons');
   const keep = new Set(['32x32.png', '128x128.png', '128x128@2x.png', 'icon.icns', 'icon.png']);
   for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { recursive: true });
+  fs.copyFileSync(path.join(dir, '128x128@2x.png'), path.join(__dirname, '..', 'docs', 'icon.png'));
   process.exit(0);
 }
 
 const out = path.join(__dirname, '..', 'build', 'icon.png');
 fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, png(appIcon(16)));
+fs.writeFileSync(out, png(appIcon(1024)));
 console.log('icône écrite :', out);

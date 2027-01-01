@@ -136,8 +136,26 @@ nav a {
   padding: 8px 0;
   text-decoration: none;
 }
-nav a:hover {
-  text-decoration: underline;
+/* Un coup de pinceau se trace sous le lien. */
+nav a::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: 1px;
+  height: 8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5C22 2 40 2 56 4s28 2 42-1' fill='none' stroke='%235b93f7' stroke-width='3' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  -webkit-clip-path: inset(0 100% 0 0);
+  clip-path: inset(0 100% 0 0);
+  transition:
+    -webkit-clip-path 320ms var(--out),
+    clip-path 320ms var(--out);
+  pointer-events: none;
+}
+nav a:hover::after,
+nav a:focus-visible::after {
+  -webkit-clip-path: inset(0);
+  clip-path: inset(0);
 }
 .i18n-wait body {
   visibility: hidden;
@@ -241,10 +259,16 @@ h1 {
 }
 .download:hover {
   background: #1d54cc;
-  transform: translateY(-2px);
+}
+/* --mx et --my : le bouton se penche un peu vers le curseur (site.js). */
+@media (hover: hover) {
+  .download:hover {
+    transform: translate(var(--mx, 0), calc(var(--my, 0px) - 2px));
+  }
 }
 .download:active {
   transform: scale(0.97);
+  transition-duration: 100ms;
 }
 .download svg {
   flex-shrink: 0;
@@ -270,6 +294,27 @@ h1 {
   46% {
     transform: translateY(-20px);
   }
+}
+/* Une fois cliqué, la flèche devient une coche : le navigateur, lui, reste discret. */
+.check {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 320ms var(--out),
+    opacity 80ms linear;
+}
+.done .check {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.fall,
+.sheets {
+  transition: opacity 120ms ease;
+}
+.done .fall,
+.done .sheets {
+  opacity: 0;
 }
 .meta {
   margin: 14px 0 0;
@@ -325,6 +370,77 @@ h1 {
   font-size: 15px;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ---------------- Entrées ---------------- */
+/* Les titres se découvrent comme un coup de pinceau, le reste monte. Les marges négatives
+   laissent passer les jambages. Le titre de l'accueil ne se déplace pas : la peinture le mesure. */
+@keyframes brush {
+  from {
+    -webkit-clip-path: inset(-20% 102% -30% -4%);
+    clip-path: inset(-20% 102% -30% -4%);
+  }
+  to {
+    -webkit-clip-path: inset(-20% -4% -30% -4%);
+    clip-path: inset(-20% -4% -30% -4%);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+@keyframes drip {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+html:not(.i18n-wait) h1 {
+  animation: brush 800ms cubic-bezier(0.5, 0, 0.15, 1) backwards;
+}
+html:not(.i18n-wait) .lead,
+html:not(.i18n-wait) .pitch .download,
+html:not(.i18n-wait) .meta {
+  animation: rise 700ms 260ms var(--out) backwards;
+}
+html:not(.i18n-wait) .pitch .download {
+  animation-delay: 340ms;
+}
+html:not(.i18n-wait) .meta {
+  animation-delay: 420ms;
+}
+.pots button {
+  animation: drip 450ms calc(700ms + var(--i, 5) * 50ms) var(--out) backwards;
+}
+/* .wait et .in sont posées par site.js : sans lui, tout est visible. */
+@media screen {
+  .wait:not(:focus-within) {
+    opacity: 0;
+  }
+}
+.in {
+  animation: rise 700ms calc(var(--i, 0) * 60ms) var(--out) backwards;
+}
+h2.in {
+  animation: brush 800ms cubic-bezier(0.5, 0, 0.15, 1) backwards;
+}
+/* ⌃ ⇧ D : les touches s'enfoncent l'une après l'autre. */
+.in kbd:nth-of-type(-n + 3) {
+  animation: tap 420ms 650ms ease-out;
+}
+.in kbd:nth-of-type(2) {
+  animation-delay: 800ms;
+}
+.in kbd:nth-of-type(3) {
+  animation-delay: 950ms;
+}
+@keyframes tap {
+  35% {
+    transform: translateY(2px) scale(0.94);
+    background: var(--sky);
+  }
 }
 
 /* ---------------- Sections ---------------- */
@@ -427,7 +543,8 @@ section {
     0 5px 5px rgba(0, 0, 0, 0.42);
   transition:
     transform 260ms var(--out),
-    box-shadow 260ms var(--out);
+    box-shadow 260ms var(--out),
+    color 260ms ease;
 }
 .key b {
   font: 600 clamp(20px, 3.6vw, 52px)/1 var(--display);
@@ -604,7 +721,7 @@ summary::after {
   transform: rotate(45deg);
   transition: transform 250ms var(--out);
 }
-[open] summary::after {
+[open]:not(.closing) summary::after {
   transform: translateY(4px) rotate(-135deg);
 }
 details p {
@@ -617,6 +734,55 @@ pre {
   background: var(--wash);
   font-size: 14px;
   overflow-x: auto;
+}
+
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-radius: 10px;
+  background: var(--wash);
+}
+.cmd pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  background: none;
+}
+#copy {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    transform 200ms var(--out),
+    background-color 150ms ease;
+}
+#copy:hover {
+  background: var(--wash);
+}
+#copy:active {
+  transform: scale(0.96);
+  transition-duration: 100ms;
+}
+#copy svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------------- Fin ---------------- */
