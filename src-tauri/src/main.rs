@@ -6,6 +6,7 @@
 // Sur macOS, le cœur lit aussi le stylet des tablettes graphiques (pression, gomme).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod i18n;
 mod icons;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -118,8 +119,17 @@ fn platform() -> &'static str {
     }
 }
 
-fn init_script() -> String {
-    format!("window.__FREEBRUSH_PLATFORM__ = {:?};", platform())
+/// La langue arrive avec la page : elle s'affiche traduite du premier coup.
+fn init_script(app: &AppHandle) -> String {
+    format!(
+        "window.__FREEBRUSH_PLATFORM__ = {:?}; window.__FREEBRUSH_I18N__ = {};",
+        platform(),
+        i18n::payload(&state(app).settings)
+    )
+}
+
+fn lang(app: &AppHandle) -> &'static str {
+    i18n::lang(&state(app).settings)
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +227,7 @@ fn ensure_overlay(app: &AppHandle) -> Option<WebviewWindow> {
         // Les fichiers lâchés sur la toile arrivent à la page (événement « drop »), pas au cœur.
         .disable_drag_drop_handler()
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-        .initialization_script(init_script());
+        .initialization_script(init_script(app));
     match builder.build() {
         Ok(w) => {
             #[cfg(target_os = "macos")]
@@ -872,7 +882,7 @@ fn open_settings(app: &AppHandle, section: Option<&str>) {
         .center()
         .visible(false)
         .background_color(tauri::window::Color(bg.0, bg.1, bg.2, bg.3))
-        .initialization_script(init_script());
+        .initialization_script(init_script(app));
     #[cfg(target_os = "macos")]
     {
         builder = builder
@@ -902,7 +912,7 @@ fn item(
     enabled: bool,
     accel: Option<&str>,
 ) -> tauri::Result<MenuItem<tauri::Wry>> {
-    MenuItem::with_id(app, id, text, enabled, accel)
+    MenuItem::with_id(app, id, i18n::tr(lang(app), text), enabled, accel)
 }
 
 fn draw_items(app: &AppHandle, with_accel: bool) -> tauri::Result<Vec<MenuItem<tauri::Wry>>> {
@@ -954,9 +964,11 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
-// Menu de l'app (barre de menus macOS), en français.
+// Menu de l'app (barre de menus macOS).
 fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let sep = || PredefinedMenuItem::separator(app);
+    let lang = lang(app);
+    let t = |text: &'static str| i18n::tr(lang, text);
     let main = Submenu::with_items(
         app,
         "FreeBrush",
@@ -967,14 +979,14 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &sep()?,
             &item(app, "prefs", "Réglages…", true, Some("CmdOrCtrl+Comma"))?,
             &sep()?,
-            &PredefinedMenuItem::hide(app, Some("Masquer FreeBrush"))?,
-            &PredefinedMenuItem::hide_others(app, Some("Masquer les autres"))?,
-            &PredefinedMenuItem::show_all(app, Some("Tout afficher"))?,
+            &PredefinedMenuItem::hide(app, Some(t("Masquer FreeBrush")))?,
+            &PredefinedMenuItem::hide_others(app, Some(t("Masquer les autres")))?,
+            &PredefinedMenuItem::show_all(app, Some(t("Tout afficher")))?,
             &sep()?,
             &item(app, "quit", "Quitter FreeBrush", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
-    let draw = Submenu::new(app, "Dessin", true)?;
+    let draw = Submenu::new(app, t("Dessin"), true)?;
     for it in draw_items(app, false)? {
         draw.append(&it)?;
     }
@@ -983,25 +995,25 @@ fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     draw.append(&item(app, "keys", "Liste des raccourcis…", true, None)?)?;
     let edit = Submenu::with_items(
         app,
-        "Édition",
+        t("Édition"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, Some("Annuler"))?,
-            &PredefinedMenuItem::redo(app, Some("Rétablir"))?,
+            &PredefinedMenuItem::undo(app, Some(t("Annuler")))?,
+            &PredefinedMenuItem::redo(app, Some(t("Rétablir")))?,
             &sep()?,
-            &PredefinedMenuItem::cut(app, Some("Couper"))?,
-            &PredefinedMenuItem::copy(app, Some("Copier"))?,
-            &PredefinedMenuItem::paste(app, Some("Coller"))?,
-            &PredefinedMenuItem::select_all(app, Some("Tout sélectionner"))?,
+            &PredefinedMenuItem::cut(app, Some(t("Couper")))?,
+            &PredefinedMenuItem::copy(app, Some(t("Copier")))?,
+            &PredefinedMenuItem::paste(app, Some(t("Coller")))?,
+            &PredefinedMenuItem::select_all(app, Some(t("Tout sélectionner")))?,
         ],
     )?;
     let window = Submenu::with_items(
         app,
-        "Fenêtre",
+        t("Fenêtre"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, Some("Réduire"))?,
-            &PredefinedMenuItem::close_window(app, Some("Fermer la fenêtre"))?,
+            &PredefinedMenuItem::minimize(app, Some(t("Réduire")))?,
+            &PredefinedMenuItem::close_window(app, Some(t("Fermer la fenêtre")))?,
         ],
     )?;
     Menu::with_items(app, &[&main, &draw, &edit, &window])
@@ -1015,10 +1027,8 @@ fn update_menus(app: &AppHandle) {
     }
     if let Some(tray) = app.tray_by_id(TRAY) {
         let shortcut = settings::str_of(&state(app).settings, "shortcut").to_string();
-        let _ = tray.set_tooltip(Some(format!(
-            "FreeBrush — {} pour dessiner",
-            pretty_shortcut(&shortcut)
-        )));
+        let tip = i18n::tr(lang(app), "FreeBrush — {0} pour dessiner");
+        let _ = tray.set_tooltip(Some(tip.replace("{0}", &pretty_shortcut(&shortcut))));
         if let Ok(menu) = build_tray_menu(app) {
             let _ = tray.set_menu(Some(menu));
         }
@@ -1057,6 +1067,12 @@ fn on_menu(app: &AppHandle, id: &str) {
 #[tauri::command]
 fn settings_get(app: AppHandle) -> Value {
     settings_value(&app)
+}
+
+/// Langue affichée et son dictionnaire, pour une page déjà ouverte.
+#[tauri::command]
+fn language_get(app: AppHandle) -> Value {
+    i18n::payload(&state(&app).settings)
 }
 
 fn apply_theme(app: &AppHandle) {
@@ -1313,6 +1329,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             settings_get,
             settings_set,
+            language_get,
             shortcut_suspend,
             shortcut_resume,
             app_info,

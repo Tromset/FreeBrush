@@ -74,7 +74,7 @@ fn exec(cmd: &mut Command) -> Result<Output, String> {
         "[FreeBrush] Mise à jour, {name} : {}",
         String::from_utf8_lossy(&out.stderr).trim()
     );
-    Err(format!("{name} a échoué."))
+    Err(format!("Un outil de macOS a échoué · {name}"))
 }
 
 fn latest() -> Result<Release, String> {
@@ -247,7 +247,10 @@ mod mac {
         let dir = parent.join(format!(".FreeBrush-maj-{}", std::process::id()));
         fs::create_dir(&dir).map_err(|e| {
             eprintln!("[FreeBrush] Mise à jour, {} : {e}", dir.display());
-            format!("Ce compte ne peut pas modifier {}.", parent.display())
+            format!(
+                "Ce compte ne peut pas modifier le dossier de l’app · {}",
+                parent.display()
+            )
         })?;
         let mut staging = Staging { dir, keep: false };
 

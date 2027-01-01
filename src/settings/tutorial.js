@@ -47,7 +47,7 @@
     {
       title: 'Écris sur l’écran',
       text: () => `${k('T')}, puis clique et tape. ${k('Échap')} valide le texte. Glisse-le pour le déplacer, clique dessus pour le modifier.`,
-      art: scene(`<g class="t-type"><text x="250" y="112">${[...'Regarde ici'].map((c, i) => `<tspan style="--i:${i}">${c}</tspan>`).join('')}</text></g><path class="t-caret" d="M244 90v28"/>`),
+      art: () => scene(`<g class="t-type"><text x="250" y="112">${[...window.FB_I18N.t('Regarde ici')].map((c, i) => `<tspan style="--i:${i}">${c}</tspan>`).join('')}</text></g><path class="t-caret" d="M244 90v28"/>`),
     },
     {
       title: 'Gomme et annule',
@@ -90,7 +90,7 @@
   STEPS.forEach((s, i) => {
     const b = document.createElement('button');
     b.title = s.title;
-    b.setAttribute('aria-label', `Étape ${i + 1} : ${s.title}`);
+    b.setAttribute('aria-label', `Étape ${i + 1} · ${s.title}`);
     b.addEventListener('click', () => go(i));
     dots.append(b);
   });
@@ -101,7 +101,7 @@
     const s = STEPS[at];
     section.classList.toggle('back', back);
     // Éléments neufs : les animations repartent du début.
-    art.innerHTML = `<div class="tuto-slide">${s.art}</div>`;
+    art.innerHTML = `<div class="tuto-slide">${typeof s.art === 'function' ? s.art() : s.art}</div>`;
     body.innerHTML = `<div class="tuto-slide"><div class="tuto-count">Étape ${at + 1} sur ${STEPS.length}</div><h2>${s.title}</h2><p>${s.text()}</p></div>`;
     [...dots.children].forEach((b, j) => {
       b.classList.toggle('active', j === at);
@@ -119,6 +119,9 @@
     if (e.key === 'ArrowRight' && at < STEPS.length - 1) go(at + 1);
     else if (e.key === 'ArrowLeft' && at > 0) go(at - 1);
   });
+
+  // Le mot tapé lettre par lettre est fabriqué avec la scène : on la refait.
+  window.FB_I18N.onChange(() => section.classList.contains('active') && go(at));
 
   // Rejoue l'étape quand l'onglet s'ouvre (et y met le raccourci actuel).
   window.FB_TUTO = { replay: () => go(at) };

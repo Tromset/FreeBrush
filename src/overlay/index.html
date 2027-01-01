@@ -107,7 +107,7 @@
                 <div class="cp-label">Palette <kbd>1</kbd>–<kbd>8</kbd></div>
                 <div class="cp-content cp-inline">
                   <div class="cp-swatches" id="cp-palette"></div>
-                  <button class="cp-link" id="cp-reset" title="Remettre les 8 couleurs d’origine">Rétablir</button>
+                  <button class="cp-link" id="cp-reset" title="Remettre les 8 couleurs d’origine" data-i18n="Rétablir la palette">Rétablir</button>
                 </div>
               </div>
               <div class="cp-main">
@@ -129,7 +129,7 @@
                   </div>
                   <div class="cp-rgb">
                     <label class="cp-field" title="Rouge (0 à 255)"><span>R</span><input id="cp-r" type="number" min="0" max="255" /></label>
-                    <label class="cp-field" title="Vert (0 à 255)"><span>V</span><input id="cp-g" type="number" min="0" max="255" /></label>
+                    <label class="cp-field" title="Vert (0 à 255)"><span data-i18n="V (vert)">V</span><input id="cp-g" type="number" min="0" max="255" /></label>
                     <label class="cp-field" title="Bleu (0 à 255)"><span>B</span><input id="cp-b" type="number" min="0" max="255" /></label>
                   </div>
                   <label class="cp-slider">
@@ -175,6 +175,7 @@
     </div>
 
     <script src="../shared/bridge.js"></script>
+    <script src="../shared/i18n.js"></script>
     <script src="../shared/icons.js"></script>
     <script src="../shared/colors.js"></script>
     <script src="../shared/fonts.js"></script>

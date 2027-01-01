@@ -512,6 +512,19 @@ pub struct ScreenInfo {
     pub bottom: f64,
 }
 
+/// Langues de l'utilisateur, par ordre de préférence (« fr-FR », « en-US »…).
+pub fn preferred_languages() -> Vec<String> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    let list = objc2::rc::autoreleasepool(|_| unsafe {
+        let langs: *mut AnyObject = msg_send![class!(NSLocale), preferredLanguages];
+        // NSArray et CFArray sont le même objet : get_rule le garde après la fin du pool.
+        (!langs.is_null()).then(|| CFArray::<CFString>::wrap_under_get_rule(langs as _))
+    });
+    list.map(|l| l.iter().map(|s| s.to_string()).collect())
+        .unwrap_or_default()
+}
+
 fn is_main_thread() -> bool {
     use objc2::{class, msg_send};
     unsafe { msg_send![class!(NSThread), isMainThread] }

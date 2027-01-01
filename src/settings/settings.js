@@ -2,6 +2,7 @@ const api = window.freebrush;
 const ICONS = window.FB_ICONS;
 const FONTS = window.FB_FONTS;
 const COLORS = window.FB_COLORS;
+const I18N = window.FB_I18N;
 const isMac = api.platform === 'darwin';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
@@ -74,7 +75,7 @@ function pretty(accel) {
     ? { Control: '⌃', Alt: '⌥', Option: '⌥', Shift: '⇧', Command: '⌘', CommandOrControl: '⌘', Super: '⌘' }
     : { Control: 'Ctrl + ', Alt: 'Alt + ', Shift: 'Maj + ', Super: 'Win + ', CommandOrControl: 'Ctrl + ' };
   const parts = accel.split('+');
-  return parts.map((k) => map[k] ?? (k === 'Space' ? 'Espace' : k)).join(isMac ? ' ' : '');
+  return parts.map((k) => map[k] ?? (k === 'Space' ? I18N.t('Espace') : k)).join(isMac ? ' ' : '');
 }
 
 const CODE_MAP = {
@@ -204,6 +205,11 @@ for (const input of $$('input[type=checkbox][data-setting]')) {
   input.addEventListener('change', () => set({ [input.dataset.setting]: input.checked }));
 }
 
+const language = $('#language');
+language.addEventListener('change', () => set({ language: language.value }));
+// Les boutons changent de largeur avec la langue : les pastilles se recalent.
+I18N.onChange(() => settings.shortcut !== undefined && render());
+
 // Les 8 couleurs de la palette, la couleur actuelle si elle n'en fait pas partie, et
 // « Autre » : le sélecteur de couleurs du système.
 const swatches = $('#swatches');
@@ -275,6 +281,7 @@ function renderFontOptions() {
       const o = document.createElement('option');
       o.value = id;
       o.textContent = FONTS.labelOf(id);
+      o.classList.toggle('notranslate', FONTS.isLocal(id));
       return o;
     })
   );
@@ -389,6 +396,7 @@ function render() {
     movePill(seg);
   }
   for (const input of $$('input[type=checkbox][data-setting]')) input.checked = !!settings[input.dataset.setting];
+  language.value = settings.language;
   renderSwatches();
   const op = Math.round(COLORS.clampOpacity(settings.opacity ?? 1) * 100);
   opacity.value = op;
@@ -431,7 +439,7 @@ const updateBar = $('#update-bar');
 function renderUpdate(state, desc, { title = 'Mise à jour', button = 'Rechercher', manual = false } = {}) {
   // Léger fondu quand le titre ou la description change.
   const setSoft = (el, text) => {
-    if (el.textContent !== text) el.animate([{ opacity: 0.2 }, { opacity: 1 }], 200);
+    if (el.textContent !== I18N.t(text)) el.animate([{ opacity: 0.2 }, { opacity: 1 }], 200);
     el.textContent = text;
   };
   update.state = state;
@@ -446,6 +454,16 @@ function renderUpdate(state, desc, { title = 'Mise à jour', button = 'Recherche
   updateBtn.classList.toggle('primary', !!update.info?.available);
 }
 
+function renderAvailable() {
+  const mb = (update.info.size / 1e6).toLocaleString(I18N.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  renderUpdate('available', `${mb} Mo. FreeBrush se relance toute seule ; les dessins à l’écran sont effacés.`, {
+    title: `FreeBrush ${update.info.latest} est disponible`,
+    button: 'Installer',
+  });
+}
+// « 5,4 » ou « 5.4 » selon la langue.
+I18N.onChange(() => update.state === 'available' && renderAvailable());
+
 async function checkUpdate() {
   if (update.state === 'checking' || update.state === 'installing') return;
   update.info = null;
@@ -454,11 +472,7 @@ async function checkUpdate() {
     const info = await api.checkUpdate();
     update.info = info;
     if (!info.available) return renderUpdate('latest', `Tu as la dernière version (${info.current}).`);
-    const mb = (info.size / 1e6).toFixed(1).replace('.', ',');
-    renderUpdate('available', `${mb} Mo. FreeBrush se relance toute seule ; les dessins à l’écran sont effacés.`, {
-      title: `FreeBrush ${info.latest} est disponible`,
-      button: 'Installer',
-    });
+    renderAvailable();
   } catch (err) {
     renderUpdate('error', String(err), { button: 'Réessayer' });
   }

@@ -82,6 +82,8 @@
     getSettings: () => invoke('settings_get'),
     setSettings: (patch) => invoke('settings_set', { patch }),
     onSettings: (cb) => on('settings', cb),
+    // Langue affichée : { setting, lang, dict } (voir src/shared/i18n.js).
+    getLanguage: () => invoke('language_get'),
     getInfo: () => invoke('app_info'),
     onSection: (cb) => on('section', cb),
 
