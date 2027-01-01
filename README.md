@@ -39,7 +39,7 @@ Ensuite, depuis n'importe quel terminal (`free-brush` marche aussi) :
 | `freebrush update --check`| dit s'il y a une mise à jour, sans rien installer       |
 | `freebrush --version`     | version du code et de l'app installée                   |
 
-FreeBrush vit dans la barre de menus (icône pinceau). Fermer la fenêtre ne quitte pas l'app.
+FreeBrush vit dans la barre de menus (icône « f »). Fermer la fenêtre ne quitte pas l'app.
 
 ## Compiler en vraie app macOS
 
