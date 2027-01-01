@@ -9,6 +9,7 @@
     <title>FreeBrush</title>
     <link rel="stylesheet" href="../shared/theme.css" />
     <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="tutorial.css" />
   </head>
   <body>
     <div class="dragbar" data-tauri-drag-region></div>
@@ -19,7 +20,8 @@
         <span class="wordmark">FreeBrush</span>
       </div>
       <nav class="nav" id="nav">
-        <button data-section="general" class="active"><span data-icon="logo"></span><span>Général</span></button>
+        <button data-section="general" class="active"><span data-icon="book"></span><span>Général</span></button>
+        <button data-section="tuto"><span data-icon="school"></span><span>Tuto</span></button>
         <button data-section="drawing"><span data-icon="palette"></span><span>Dessin</span></button>
         <button data-section="keys"><span data-icon="keyboard"></span><span>Raccourcis</span></button>
         <button data-section="about"><span data-icon="info"></span><span>À propos</span><i class="nav-dot" id="update-dot" title="Mise à jour disponible" hidden></i></button>
@@ -87,6 +89,20 @@
         </div>
       </section>
 
+      <!-- Tuto -->
+      <section id="tuto">
+        <h1>Tuto</h1>
+        <div class="card tuto-card">
+          <div id="tuto-art"></div>
+          <div id="tuto-body" aria-live="polite"></div>
+          <div class="tuto-nav">
+            <button class="btn" id="tuto-prev">Précédent</button>
+            <div id="tuto-dots"></div>
+            <button class="btn primary" id="tuto-next">Suivant</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Dessin -->
       <section id="drawing">
         <h1>Dessin</h1>
@@ -123,6 +139,23 @@
               <div class="desc"><span id="size-value"></span> px</div>
             </div>
             <input type="range" id="size" min="1" max="40" step="1" />
+          </div>
+        </div>
+
+        <div class="group-title">Gomme</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Ce qu’elle efface</div>
+              <div class="desc">
+                La forme entière d’un seul passage, ou seulement l’endroit où elle passe. Aussi dans la barre (bouton
+                gomme) ou avec <kbd>E</kbd>.
+              </div>
+            </div>
+            <div class="segmented" data-setting="eraserMode">
+              <button data-value="object">Forme entière</button>
+              <button data-value="partial">Au passage</button>
+            </div>
           </div>
         </div>
 
@@ -307,6 +340,7 @@
     <script src="../shared/icons.js"></script>
     <script src="../shared/colors.js"></script>
     <script src="../shared/fonts.js"></script>
+    <script src="tutorial.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>

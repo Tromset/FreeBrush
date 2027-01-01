@@ -26,7 +26,7 @@ const link = {
 const pageId = (s) => `${LINK_SESSION}-${s.id}`;
 const onPage = (s) => !!(s.pin && s.pin.page);
 // Dessins que l'overlay peint lui-même le temps d'une retouche.
-const isLifted = (id) => selected.has(id) || !!(drag && drag.snap && drag.orig.id === id) || !!(edit && edit.orig && edit.orig.id === id);
+const isLifted = (id) => selected.has(id) || cutting.has(id) || !!(drag && drag.snap && drag.orig.id === id) || !!(edit && edit.orig && edit.orig.id === id);
 
 // ---------------------------------------------------------------------------
 // Rendu : drawStroke rejoué sur un faux contexte, qui note les appels
@@ -50,7 +50,7 @@ function recorder() {
   ctx.save = () => (alphas.push(alpha), void ops.push(['save']));
   ctx.restore = () => ((alpha = alphas.pop() ?? 1), void ops.push(['restore']));
   Object.defineProperty(ctx, 'globalAlpha', { get: () => alpha, set: (v) => ops.push(['=globalAlpha', (alpha = v)]) });
-  for (const k of ['lineCap', 'lineJoin', 'strokeStyle', 'fillStyle', 'lineWidth', 'font', 'textBaseline']) {
+  for (const k of ['lineCap', 'lineJoin', 'strokeStyle', 'fillStyle', 'lineWidth', 'font', 'textBaseline', 'globalCompositeOperation']) {
     Object.defineProperty(ctx, k, { set: (v) => ops.push([`=${k}`, num(v)]), get: () => undefined });
   }
   return { ctx, ops };

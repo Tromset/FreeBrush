@@ -214,6 +214,8 @@ fn ensure_overlay(app: &AppHandle) -> Option<WebviewWindow> {
         .visible_on_all_workspaces(true)
         // Mode souris : le premier clic sur la barre d'outils compte, même fenêtre inactive.
         .accept_first_mouse(true)
+        // Les fichiers lâchés sur la toile arrivent à la page (événement « drop »), pas au cœur.
+        .disable_drag_drop_handler()
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .initialization_script(init_script());
     match builder.build() {
@@ -802,6 +804,22 @@ async fn pick_color(app: AppHandle) -> Option<String> {
     }
 }
 
+/// Choix d'une image : la fenêtre de macOS s'ouvrirait sous l'overlay. Il passe derrière le
+/// temps du choix, comme pour la pipette.
+#[tauri::command]
+fn overlay_behind(app: AppHandle, on: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let ns = overlay(&app)
+            .and_then(|w| w.ns_window().ok())
+            .map(|p| p as usize)
+            .unwrap_or(0);
+        let _ = app.run_on_main_thread(move || macos::set_overlay_level(ns as *mut std::ffi::c_void, on));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, on);
+}
+
 #[tauri::command]
 fn tablet_status(app: AppHandle) -> Value {
     tablet_status_value(&state(&app).tablet)
@@ -1316,6 +1334,7 @@ fn main() {
             page_clear,
             tablet_status,
             pick_color,
+            overlay_behind,
             window_ready,
             log,
         ])

@@ -21,6 +21,8 @@ pub fn defaults() -> Settings {
         "palette": ["#2563eb", "#8db9ff", "#dc2626", "#d97706", "#2f7d5b", "#da5893", "#0f0f0f", "#fbfbfb"],
         "recentColors": [],
         "size": 6,
+        // Gomme : « object » retire la forme entière, « partial » seulement là où elle passe.
+        "eraserMode": "object",
         "showHints": true,
         // Mode sticky : chaque dessin s'accroche à la fenêtre sous lui et suit son défilement.
         "sticky": false,

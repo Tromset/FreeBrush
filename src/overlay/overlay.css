@@ -229,7 +229,8 @@ body.moving-bar .grip {
   transition: transform 220ms var(--ease-pop);
 }
 #tools > .tbtn.active,
-#shape-btn.active {
+#shape-btn.active,
+#eraser-btn.active {
   background: transparent;
   /* L'icône fonce quand la pastille arrive. */
   transition:
@@ -1120,6 +1121,67 @@ body.drawing.mouse-tool #frame {
   font-family: var(--font-ui);
 }
 
+/* ---------------- Signet Gomme ---------------- */
+.epop {
+  --w: 300px;
+  gap: 10px;
+}
+.ep-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ep-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 10px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--s-hair);
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--s-muted);
+  font-size: var(--text-tag);
+  line-height: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow 160ms ease,
+    transform 100ms ease-out;
+}
+.ep-mode b {
+  margin: 4px 0 2px;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 18px;
+}
+.ep-mode svg {
+  width: 100%;
+  height: 44px;
+  fill: none;
+  stroke: var(--s-accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.ep-mode svg .gone {
+  opacity: 0.35;
+  stroke-dasharray: 1 7;
+}
+.ep-mode svg circle {
+  stroke: var(--s-muted);
+  stroke-width: 1.5;
+}
+.ep-mode.active {
+  box-shadow: inset 0 0 0 2px var(--s-accent);
+}
+.ep-mode:active {
+  transform: scale(0.97);
+}
+.epop .cp-note kbd {
+  font-family: var(--font-ui);
+}
+
 /* ---------------- Mode sticky (case à cocher en forme d'éclaboussure) ---------------- */
 .stickybtn {
   position: relative;
@@ -1166,12 +1228,190 @@ body.drawing.mouse-tool #frame {
   transform: rotate(45deg);
 }
 
+/* ---------------- Toile ---------------- */
+/* Une feuille reste blanche, même en thème sombre : ses couleurs sont fixes. */
+#board-sheet {
+  position: fixed;
+  overflow: hidden;
+  border-radius: 0 0 12px 12px;
+  background-color: #fff;
+  background-image: radial-gradient(circle at 1px 1px, #d4d8de 1px, transparent 1.3px);
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.28);
+}
+#board-canvas {
+  position: absolute;
+  inset: 0;
+}
+#board-sheet p {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(400px, 84%);
+  margin: 0;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.7;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff;
+  color: #6b7280;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+#board-sheet.blank p {
+  opacity: 1;
+}
+#board-sheet kbd {
+  color: #374151;
+  background: #f1f3f5;
+  border-color: #d4d8de;
+}
+#board-sheet.dropping::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 2px dashed #2563eb;
+  border-radius: 8px;
+  background: rgba(37, 99, 235, 0.06);
+}
+#board {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+  cursor: default;
+}
+#board[hidden],
+#board-sheet[hidden] {
+  display: none;
+}
+#board:not([hidden]),
+#board-sheet:not([hidden]) {
+  animation: board-in 260ms var(--ease-pop);
+}
+@keyframes board-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+#board-head {
+  position: relative;
+  height: 38px;
+  padding: 0 5px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 12px 12px 0 0;
+  border-bottom: 1px solid #e3e6ea;
+  background: #f7f8f9;
+  color: #374151;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.moving-board,
+body.moving-board * {
+  cursor: grabbing !important;
+}
+.bhead-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+#board-head .tbtn {
+  width: 28px;
+  height: 28px;
+  color: #4b5563;
+  cursor: default;
+}
+#board-head .tbtn:hover {
+  background: #e7eaee;
+  color: #111827;
+}
+#board-head .tbtn svg.icon {
+  width: 16px;
+  height: 16px;
+}
+#board-head .bzoom {
+  min-width: 48px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+#board-head .bzoom:hover {
+  background: #e7eaee;
+  color: #111827;
+}
+/* Bords : une bande fine, surtout à l'extérieur pour ne pas mordre sur le dessin. */
+.bedge {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.bedge[data-edge='n'],
+.bedge[data-edge='s'] {
+  left: 10px;
+  right: 10px;
+  height: 9px;
+  cursor: ns-resize;
+}
+.bedge[data-edge='e'],
+.bedge[data-edge='w'] {
+  top: 10px;
+  bottom: 10px;
+  width: 9px;
+  cursor: ew-resize;
+}
+.bedge[data-edge='n'] { top: -6px; }
+.bedge[data-edge='s'] { bottom: -6px; }
+.bedge[data-edge='e'] { right: -6px; }
+.bedge[data-edge='w'] { left: -6px; }
+.bedge[data-edge='nw'],
+.bedge[data-edge='ne'],
+.bedge[data-edge='sw'],
+.bedge[data-edge='se'] {
+  width: 18px;
+  height: 18px;
+}
+.bedge[data-edge='nw'] { left: -7px; top: -7px; cursor: nwse-resize; }
+.bedge[data-edge='se'] { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.bedge[data-edge='ne'] { right: -7px; top: -7px; cursor: nesw-resize; }
+.bedge[data-edge='sw'] { left: -7px; bottom: -7px; cursor: nesw-resize; }
+/* Coin bas droit : deux traits, pour montrer que la feuille s'étire. */
+.bedge[data-edge='se']::after {
+  content: '';
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  width: 8px;
+  height: 8px;
+  border: solid #9aa3af;
+  border-width: 0 2px 2px 0;
+  border-radius: 0 0 4px 0;
+}
+
 /* Animations réduites : plus de mouvement, les états changent aussitôt. */
 @media (prefers-reduced-motion: reduce) {
   body.drawing .scard,
   body.drawing #textbar,
   .fpop,
-  .cpop {
+  .cpop,
+  #board,
+  #board-sheet {
     animation: none !important;
   }
   .tool-pill.on,
@@ -1182,8 +1422,10 @@ body.drawing.mouse-tool #frame {
   .sx,
   .fbtn,
   .cp-segbtn,
+  .ep-mode,
   .cp-link,
   .cp-knob,
+  #board-sheet p,
   .stickybtn .scheck::after {
     transition: none !important;
   }
@@ -1193,6 +1435,7 @@ body.drawing.mouse-tool #frame {
   .sx:active,
   .fbtn:active,
   .cp-segbtn:active,
+  .ep-mode:active,
   .cp-link:active {
     transform: none;
   }

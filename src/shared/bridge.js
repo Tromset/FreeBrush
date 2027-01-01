@@ -16,18 +16,30 @@
   // « mouseenter » que la page attend pour reprendre les clics.
   const HOT = ['#bar', '#textbar', '#selbar'];
   const inside = new Set();
+  const under = (el, x, y) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  };
   function pointer({ x, y }) {
     for (const sel of HOT) {
       const el = document.querySelector(sel);
       if (!el) continue;
-      const r = el.getBoundingClientRect();
-      const hit = r.width > 0 && r.height > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      const hit = under(el, x, y);
       if (hit && !inside.has(sel)) {
         inside.add(sel);
         el.dispatchEvent(new MouseEvent('mouseenter'));
       } else if (!hit) {
         inside.delete(sel);
       }
+    }
+    // La toile : son cadre laisse passer le pointeur vers le calque, qui est en dessous. Elle
+    // a donc ses propres signaux, valables aussi pendant le glisser d'un fichier.
+    const sheet = document.querySelector('#board');
+    const on = !!sheet && under(sheet, x, y);
+    if (on !== inside.has('#board')) {
+      if (on) inside.add('#board');
+      else inside.delete('#board');
+      sheet.dispatchEvent(new Event(on ? 'hotenter' : 'hotleave'));
     }
   }
 
@@ -120,6 +132,8 @@
     onTablet: (cb) => on('tablet', cb),
     getTabletStatus: () => invoke('tablet_status'),
     onTabletStatus: (cb) => on('tabletStatus', cb),
+    // Le calque passe sous les fenêtres de dialogue (choix d'une image), puis revient.
+    overlayBehind: (on) => invoke('overlay_behind', { on: !!on }),
     // Pipette native (macOS) : « #rrggbb », ou null si on annule.
     pickColor: () => invoke('pick_color'),
   };

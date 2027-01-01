@@ -1,0 +1,433 @@
+/* Onglet Tuto. L'état de base de chaque élément est l'image finale de la scène : les
+   animations partent d'ailleurs et y reviennent (voir « Moins d'animations » en bas). */
+.tuto-card {
+  overflow: hidden;
+}
+#tuto-art {
+  background: rgba(var(--rgb-logo-primary), 0.14);
+  border-bottom: 1px solid var(--color-line);
+}
+#tuto-art svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+#tuto-body {
+  min-height: 140px;
+  padding: 16px 20px 4px;
+}
+.tuto-count {
+  font-size: var(--text-label);
+  color: var(--color-ink-3);
+}
+#tuto-body h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 700;
+}
+#tuto-body p {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 14px;
+  line-height: 23px;
+}
+#tuto-body p b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+.tuto-slide {
+  animation: tuto-in 300ms var(--ease-pop);
+}
+@keyframes tuto-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+#tuto.back .tuto-slide {
+  animation-name: tuto-back;
+}
+@keyframes tuto-back {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+.tuto-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px 16px;
+}
+.tuto-nav .btn {
+  min-width: 96px;
+}
+#tuto-dots {
+  display: flex;
+}
+#tuto-dots button {
+  width: 20px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#tuto-dots button::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--color-line-strong);
+  opacity: 0.5;
+  transition:
+    width 240ms var(--ease-pop),
+    background-color 200ms ease,
+    opacity 200ms ease;
+}
+#tuto-dots button.active::after {
+  width: 18px;
+  background: var(--color-background-ui);
+  opacity: 1;
+}
+
+/* ---------------- Décor ---------------- */
+.t-win {
+  fill: var(--color-background);
+  stroke: var(--color-line-strong);
+  stroke-width: 1;
+}
+.t-dots {
+  fill: var(--color-line-strong);
+  opacity: 0.6;
+}
+.t-lines path,
+.t-lines-in {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.t-ink {
+  fill: none;
+  stroke: var(--c, var(--color-background-ui));
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.t-color circle {
+  fill: var(--c);
+}
+.t-pointer {
+  fill: var(--color-text);
+  stroke: var(--color-background);
+  stroke-width: 1.5;
+}
+
+/* Décalages des éléments d'une même scène. */
+.d0 { --d: 0ms; }
+.d1 { --d: 350ms; }
+.d2 { --d: 700ms; }
+.d3 { --d: 1050ms; }
+
+/* Traits qui se dessinent, restent, puis recommencent. */
+.t-ink:not(.still) {
+  stroke-dasharray: 1 1.2;
+  animation: t-draw 4.2s var(--d, 0ms) ease-in-out infinite backwards;
+}
+.t-ink.quick {
+  animation-delay: 900ms;
+}
+@keyframes t-draw {
+  0% {
+    stroke-dashoffset: 1.1;
+    opacity: 1;
+  }
+  28%,
+  84% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  94%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* 1 : les touches s'enfoncent, le liseré et la barre arrivent. */
+.t-key rect {
+  fill: var(--color-background);
+  stroke: var(--color-line-strong);
+}
+.t-key text {
+  fill: var(--color-text);
+  font: 600 15px var(--font-ui);
+  text-anchor: middle;
+}
+.t-key {
+  animation: t-press 4.2s calc(var(--d, 0ms) / 3) ease-in-out infinite backwards;
+}
+@keyframes t-press {
+  0%,
+  8%,
+  26%,
+  100% {
+    transform: none;
+  }
+  13%,
+  20% {
+    transform: translateY(3px);
+  }
+}
+.t-frame {
+  fill: none;
+  stroke: var(--color-background-ui);
+  stroke-width: 3;
+  animation: t-show 4.2s ease-out infinite;
+}
+.t-bar {
+  fill: var(--color-background);
+  stroke: var(--color-line-strong);
+  animation: t-rise 4.2s var(--ease-pop) infinite;
+}
+.t-bar circle {
+  fill: var(--color-logo-primary);
+  stroke: none;
+}
+@keyframes t-show {
+  0%,
+  24% {
+    opacity: 0;
+  }
+  32%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes t-rise {
+  0%,
+  24% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  36%,
+  94% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+/* 4 : le texte se tape. */
+.t-type text {
+  fill: var(--color-background-ui);
+  font: 700 24px var(--font-display);
+}
+.t-type tspan {
+  animation: t-type 4.2s calc(var(--i) * 110ms) step-end infinite backwards;
+}
+@keyframes t-type {
+  0% {
+    fill-opacity: 0;
+  }
+  8%,
+  70% {
+    fill-opacity: 1;
+  }
+  71%,
+  100% {
+    fill-opacity: 0;
+  }
+}
+.t-caret {
+  stroke: var(--color-text);
+  stroke-width: 2;
+  animation: t-blink 1s step-end infinite;
+}
+@keyframes t-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* 5 : en haut la gomme perce le trait, en bas elle le retire entier. */
+.t-hole {
+  fill: none;
+  stroke: var(--color-background);
+  stroke-width: 26;
+  stroke-linecap: round;
+  stroke-dasharray: 32 200;
+  animation: t-hole 4.2s ease-in-out infinite;
+}
+@keyframes t-hole {
+  0%,
+  12% {
+    stroke-dashoffset: 32;
+    opacity: 0;
+  }
+  13% {
+    stroke-dashoffset: 32;
+    opacity: 1;
+  }
+  32%,
+  92% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.t-rubber {
+  fill: rgba(var(--rgb-logo-primary), 0.25);
+  stroke: var(--color-text);
+  stroke-width: 1.5;
+}
+.t-rubber.r1 {
+  animation: t-rub1 4.2s ease-in-out infinite;
+}
+@keyframes t-rub1 {
+  0%,
+  13% {
+    transform: translateY(-32px);
+  }
+  32%,
+  100% {
+    transform: none;
+  }
+}
+.t-rubber.r2 {
+  animation: t-rub2 4.2s ease-in-out infinite;
+}
+@keyframes t-rub2 {
+  0%,
+  44% {
+    transform: translate(34px, 22px);
+  }
+  54%,
+  100% {
+    transform: none;
+  }
+}
+.t-whole {
+  opacity: 0.12;
+  animation: t-whole 4.2s ease-out infinite;
+}
+@keyframes t-whole {
+  0%,
+  51% {
+    opacity: 1;
+  }
+  58%,
+  94% {
+    opacity: 0.12;
+  }
+}
+
+/* 6 : la forme choisie se déplace. */
+.t-sel {
+  fill: none;
+  stroke: var(--color-background-ui);
+  stroke-width: 1.2;
+}
+.t-sel rect {
+  stroke-dasharray: 4 3;
+}
+.t-sel circle {
+  fill: var(--color-background);
+}
+.t-move {
+  animation: t-move 4.2s ease-in-out infinite;
+}
+@keyframes t-move {
+  0%,
+  12%,
+  92%,
+  100% {
+    transform: none;
+  }
+  40%,
+  64% {
+    transform: translate(62px, 24px);
+  }
+}
+
+/* 7 : la page défile, le dessin avec elle. */
+.t-paper {
+  fill: #fff;
+  stroke: var(--color-line);
+}
+.t-paper-head {
+  stroke: #e3e6ea;
+}
+.t-sheet {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: t-sheet 420ms var(--ease-pop) backwards;
+}
+@keyframes t-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+  }
+}
+.t-drop {
+  animation: t-drop 700ms 500ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.t-drop rect {
+  fill: #fde7c3;
+}
+.t-drop path {
+  fill: none;
+  stroke: #d97706;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.t-drop circle {
+  fill: #d97706;
+}
+@keyframes t-drop {
+  from {
+    opacity: 0;
+    transform: translate(-130px, 20px);
+  }
+}
+.t-scroll {
+  animation: t-scroll 4.2s ease-in-out infinite;
+}
+@keyframes t-scroll {
+  0%,
+  12%,
+  92%,
+  100% {
+    transform: none;
+  }
+  40%,
+  64% {
+    transform: translateY(38px);
+  }
+}
+
+/* ---------------- Moins d'animations ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  #tuto-art *,
+  .tuto-slide,
+  #tuto.back .tuto-slide {
+    animation: none;
+  }
+  #tuto-dots button::after {
+    transition: none;
+  }
+}

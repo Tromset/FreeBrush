@@ -16,7 +16,7 @@ let settings = {};
 $('#logo').innerHTML = window.FB_LOGO(30);
 $('#about-logo').innerHTML = window.FB_LOGO(56);
 for (const el of $$('[data-icon]')) {
-  el.innerHTML = el.dataset.icon === 'logo' ? window.FB_LOGO(22) : ICONS[el.dataset.icon];
+  el.innerHTML = ICONS[el.dataset.icon];
 }
 
 // Pastille décorative qui glisse jusqu'au bouton actif (menu et contrôles segmentés).
@@ -51,7 +51,11 @@ function showSection(id) {
   // Sens du glissement : vers le bas de la liste, la section arrive d'en bas.
   const all = [...$$('section')];
   const prev = all.findIndex((s) => s.classList.contains('active'));
-  if (all[prev] !== next) next.classList.toggle('from-above', all.indexOf(next) < prev);
+  if (all[prev] !== next) {
+    next.classList.toggle('from-above', all.indexOf(next) < prev);
+    $('.content').scrollTop = 0;
+    if (id === 'tuto') window.FB_TUTO.replay();
+  }
   for (const b of $$('#nav button')) b.classList.toggle('active', b.dataset.section === id);
   for (const s of $$('section')) s.classList.toggle('active', s.id === id);
   movePill($('#nav'));
@@ -322,8 +326,11 @@ const KEYS = [
   ['rect', 'Rectangle', ['R']],
   ['ellipse', 'Ellipse', ['O']],
   ['splash', 'Mode sticky : les dessins collent à la fenêtre et à sa page', ['S']],
+  ['board', 'Toile blanche : dessiner sur une feuille, avec des images', ['B']],
+  ['board', 'Toile : zoomer, dézoomer', [MOD, '+', '−']],
+  ['board', 'Toile : revenir à 100 %', [MOD, '0']],
   ['text', 'Texte : clique ou tape pour écrire', ['T']],
-  ['eraser', 'Gomme (efface trait par trait)', ['E']],
+  ['eraser', 'Gomme ; encore E : forme entière ou seulement au passage', ['E']],
   ['palette', 'Couleurs de la palette', ['1', '…', '8']],
   ['palette', 'Palette : roue chromatique, opacité, pipette, harmonies', ['K']],
   ['pen', 'Épaisseur', ['[', ']']],

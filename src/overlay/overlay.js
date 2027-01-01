@@ -51,6 +51,10 @@ const SHAPE_FILLS = [
   { id: 'soft', label: 'Léger' },
   { id: 'solid', label: 'Plein' },
 ];
+const ERASER_MODES = [
+  { id: 'object', label: 'Forme entière', desc: 'Un passage retire toute la forme' },
+  { id: 'partial', label: 'Au passage', desc: 'N’efface que l’endroit touché' },
+];
 const SHAPE_SIZES = [2, 3, 6, 9, 12, 18];
 const MOD = isMac ? '⌘' : 'Ctrl+';
 
@@ -78,6 +82,7 @@ let state = {
   color: palette[0],
   opacity: 1,
   size: 6,
+  eraserMode: 'object',
   shape: { kind: 'arrow', dash: 'solid', fill: 'none', round: false },
   text: { font: 'system', size: 32, bold: false, italic: false, underline: false, align: 'left', bg: 'none' },
 };
@@ -90,6 +95,8 @@ let redoStack = [];
 let current = null;
 let erasing = false;
 let erasedThisGesture = false;
+let eraseFrom = null; // dernier point de la gomme dans ce geste
+const cutting = new Set(); // éléments entamés par la gomme pendant ce geste
 let pointer = { x: -100, y: -100 };
 let overUI = false;
 let edit = null; // texte en cours de frappe
@@ -148,7 +155,11 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const lineWidthOf = (s) => s.size;
+// Tailles gardées à 100 % ; à l'écran, les éléments de la toile suivent son zoom.
+const zoomOf = (s) => (s.board ? board.zoom : 1);
+const lineWidthOf = (s) => s.size * zoomOf(s);
+// Place que prennent une pointe de flèche, un halo… autour des points de l'élément.
+const marginOf = (s) => zoomOf(s) * (s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4);
 const eraserRadius = () => Math.max(8, state.size * 2);
 
 // Trait de stylet sensible à la pression : chaque point garde son facteur d'épaisseur
@@ -219,10 +230,9 @@ const flat = document.createElement('canvas');
 const fctx = flat.getContext('2d');
 function drawFlattened(ctx, s) {
   const c = ctx.canvas;
-  if (flat.width !== c.width || flat.height !== c.height) {
-    flat.width = c.width;
-    flat.height = c.height;
-  }
+  // Il sert à plusieurs calques (l'écran, la toile) : il ne fait que grandir.
+  if (flat.width < c.width) flat.width = c.width;
+  if (flat.height < c.height) flat.height = c.height;
   if (s.tool === 'text') layoutOf(s); // mise en page gardée en cache sur l'élément
   const T = ctx.getTransform();
   // Pas de cache ici : la flèche en cours de tracé change à chaque mouvement.
@@ -242,7 +252,7 @@ function drawFlattened(ctx, s) {
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-  const m = s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4;
+  const m = marginOf(s);
   const x = Math.max(0, Math.floor((b.x0 - m) * T.a + T.e));
   const y = Math.max(0, Math.floor((b.y0 - m) * T.d + T.f));
   const w = Math.min(c.width, Math.ceil((b.x1 + m) * T.a + T.e)) - x;
@@ -261,9 +271,10 @@ function drawFlattened(ctx, s) {
 
 // Formes : tirets ou pointillés, proportionnés à l'épaisseur.
 function dashOf(s) {
-  const w = lineWidthOf(s);
-  if (s.dash === 'dash') return [Math.max(8, w * 3), Math.max(6, w * 2.2)];
-  if (s.dash === 'dot') return [0.01, Math.max(5, w * 2.2)];
+  const w = s.size;
+  const z = zoomOf(s);
+  if (s.dash === 'dash') return [Math.max(8, w * 3) * z, Math.max(6, w * 2.2) * z];
+  if (s.dash === 'dot') return [0.01, Math.max(5, w * 2.2) * z];
   return [];
 }
 const hasFill = (s) => isBox(s) && (s.fill === 'soft' || s.fill === 'solid');
@@ -291,7 +302,39 @@ function fillAndStroke(ctx, s) {
   ctx.stroke();
 }
 
+// Gomme « au passage » : chaque élément garde ses coups de gomme (cuts : rayon r, points pts),
+// percés dans son propre dessin. L'élément reste entier : il se déplace, se recolore, s'annule.
+function punchCuts(ctx, s) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#000';
+  ctx.fillStyle = '#000';
+  for (const c of s.cuts) {
+    ctx.beginPath();
+    if (c.pts.length === 1) {
+      ctx.arc(c.pts[0].x, c.pts[0].y, c.r, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.lineWidth = c.r * 2;
+    c.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawStroke(ctx, s) {
+  if (s.cuts) {
+    // À l'écran, le calque de travail isole l'élément : la gomme ne perce pas ses voisins.
+    // Dans une page (page-link.js), chaque dessin a déjà son propre canvas.
+    if (ctx.canvas && ctx !== fctx) return drawFlattened(ctx, s);
+    drawStroke(ctx, { ...s, cuts: undefined });
+    return punchCuts(ctx, s);
+  }
   const heads = s.heads || 'end';
   // Les morceaux d'un trait à pression se chevauchent aussi : même calque opaque.
   const layered = s.tool === 'text' || (s.tool === 'arrow' && heads !== 'none') || hasFill(s) || hasPressure(s);
@@ -315,7 +358,7 @@ function drawStroke(ctx, s) {
       const { from: a, to: b } = s;
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2), len * (heads === 'both' ? 0.4 : 0.6));
+      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2) * zoomOf(s), len * (heads === 'both' ? 0.4 : 0.6));
       const back = head * 0.7;
       const start = heads === 'both' ? { x: a.x + Math.cos(ang) * back, y: a.y + Math.sin(ang) * back } : a;
       ctx.setLineDash(dashOf(s));
@@ -325,9 +368,16 @@ function drawStroke(ctx, s) {
       ctx.stroke();
       ctx.setLineDash([]);
       if (heads === 'none') break;
-      ctx.lineWidth = Math.min(s.size, 4);
+      ctx.lineWidth = Math.min(s.size, 4) * zoomOf(s);
       arrowHead(ctx, b, ang, head);
       if (heads === 'both') arrowHead(ctx, a, ang + Math.PI, head);
+      break;
+    }
+    case 'image': {
+      const r = rectOf(s.from, s.to);
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      ctx.rotate(s.angle || 0);
+      ctx.drawImage(s.img, -r.w / 2, -r.h / 2, r.w, r.h);
       break;
     }
     case 'rect': {
@@ -337,7 +387,7 @@ function drawStroke(ctx, s) {
       ctx.rotate(s.angle || 0);
       ctx.setLineDash(dashOf(s));
       ctx.beginPath();
-      if (s.round) ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, Math.min(r.w / 2, r.h / 2, Math.max(8, Math.min(r.w, r.h) * 0.18)));
+      if (s.round) ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, Math.min(r.w / 2, r.h / 2, Math.max(8 * zoomOf(s), Math.min(r.w, r.h) * 0.18)));
       else ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
       fillAndStroke(ctx, s);
       break;
@@ -392,10 +442,10 @@ function layoutText(s) {
 
 const layoutOf = (s) => s.layout || (s.layout = layoutText(s));
 
-function textBox(s) {
+function textBox(s, z = zoomOf(s)) {
   const L = layoutOf(s);
   const pad = padOf(s.size);
-  return { x: s.x - pad, y: s.y - pad, w: L.w + pad * 2, h: L.h + pad * 2 };
+  return { x: s.x - pad * z, y: s.y - pad * z, w: (L.w + pad * 2) * z, h: (L.h + pad * 2) * z };
 }
 
 function drawText(ctx, s) {
@@ -409,8 +459,15 @@ function drawText(ctx, s) {
     ctx.rotate(s.angle);
     ctx.translate(-(b.x + b.w / 2), -(b.y + b.h / 2));
   }
+  const z = zoomOf(s);
+  if (z !== 1) {
+    // Toile zoomée : le bloc garde sa mise en page, agrandie depuis son coin.
+    ctx.translate(s.x, s.y);
+    ctx.scale(z, z);
+    ctx.translate(-s.x, -s.y);
+  }
   if (s.bg === 'soft' || s.bg === 'fill') {
-    const b = textBox(s);
+    const b = textBox(s, 1);
     ctx.globalAlpha = s.bg === 'soft' ? 0.22 : 1;
     ctx.fillStyle = s.color;
     ctx.beginPath();
@@ -455,7 +512,7 @@ function inTextBox(s, p, margin = 0) {
 
 function textAt(p) {
   for (let i = strokes.length - 1; i >= 0; i--) {
-    if (strokes[i].tool === 'text' && inTextBox(strokes[i], p)) return i;
+    if (strokes[i].tool === 'text' && sameSide(strokes[i], p) && inTextBox(strokes[i], p)) return i;
   }
   return -1;
 }
@@ -470,6 +527,7 @@ function redraw() {
     run = [];
   };
   for (const s of strokes) {
+    if (s.board) continue; // sur son propre calque (board.js)
     if (!s.pin) {
       flush();
       drawStroke(bctx, s);
@@ -480,12 +538,22 @@ function redraw() {
     }
   }
   flush();
+  drawBoard();
 }
 
 function renderLive() {
   lctx.clearRect(0, 0, W, H);
-  if (current) drawStroke(lctx, current);
+  markBlank();
+  if (current) {
+    lctx.save();
+    clipToBoard(lctx, current.board);
+    drawStroke(lctx, current);
+    lctx.restore();
+  }
+  lctx.save();
+  if (boardOnly(selItems())) clipToBoard(lctx, true, 8);
   drawSelection(lctx);
+  lctx.restore();
   placeSelbar();
 }
 
@@ -503,7 +571,8 @@ function commit() {
   syncFromSelection();
   redraw();
   renderLive();
-  api.reportCount(strokes.length, strokes.filter((s) => s.pin).length);
+  // La toile ne compte pas : elle se masque en quittant et garde son contenu.
+  api.reportCount(strokes.filter((s) => !s.board).length, strokes.filter((s) => s.pin).length);
   if (stickyTimer || strokes.some((s) => s.pin)) stickyChanged();
   if (strokes.some(onPage)) requestPageSync();
   else clearPages();
@@ -520,8 +589,10 @@ function undo() {
   commitEditor();
   if (gesture) cancelGesture();
   if (!undoStack.length) return;
+  const prev = strokes;
   redoStack.push(strokes);
   strokes = undoStack.pop();
+  revealBoard(prev);
   selAngle = frameAngleFor(selItems());
   commit();
 }
@@ -530,26 +601,32 @@ function redo() {
   commitEditor();
   if (gesture) cancelGesture();
   if (!redoStack.length) return;
+  const prev = strokes;
   undoStack.push(strokes);
   strokes = redoStack.pop();
+  revealBoard(prev);
   selAngle = frameAngleFor(selItems());
   commit();
 }
 
+// Une toile masquée garde son contenu : on n'efface pas ce qu'on ne voit pas.
 function clearAll() {
   commitEditor();
-  if (!strokes.length) return;
+  const kept = strokes.filter((s) => s.board && !boardOn());
+  if (strokes.length === kept.length) return;
   snapshot();
-  strokes = [];
+  strokes = kept;
   commit();
 }
 
+// Vide l'écran et l'historique. Le contenu de la toile reste, sauf si elle est affichée.
 function resetAll() {
+  const kept = boardOn() ? [] : strokes.filter((s) => s.board);
   cancelEditor();
   drag = null;
   gesture = null;
   selAngle = 0;
-  strokes = [];
+  strokes = kept;
   undoStack = [];
   redoStack = [];
   current = null;
@@ -634,6 +711,7 @@ function outlineOf(s) {
   switch (s.tool) {
     case 'arrow':
       return { pts: [s.from, s.to], closed: false };
+    case 'image':
     case 'rect':
     case 'triangle':
     case 'diamond':
@@ -658,25 +736,127 @@ function outlineOf(s) {
   }
 }
 
-function hits(s, p, radius) {
-  if (!shown(s)) return false;
-  if (s.tool === 'text') return inTextBox(s, p, radius);
-  const { pts, closed } = s.outline;
-  if (hasFill(s) && inPolygon(p, pts)) return true;
-  const reach = radius + lineWidthOf(s) / 2;
-  if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= reach;
-  const n = closed ? pts.length : pts.length - 1;
-  for (let i = 0; i < n; i++) {
-    if (segDist(p, pts[i], pts[(i + 1) % pts.length]) <= reach) return true;
+// Le point p, avec une marge autour de lui, est-il déjà parti sous la gomme ?
+function isCut(s, p, margin = 0) {
+  return s.cuts.some((c) => {
+    if (c.pts.length === 1) return Math.hypot(p.x - c.pts[0].x, p.y - c.pts[0].y) <= c.r - margin;
+    for (let i = 1; i < c.pts.length; i++) if (segDist(p, c.pts[i - 1], c.pts[i]) <= c.r - margin) return true;
+    return false;
+  });
+}
+
+// Reste-t-il du trait [a, b] à portée de p, hors des coups de gomme ?
+function segLeft(s, p, a, b, reach) {
+  const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+  for (let i = 0; i <= n; i++) {
+    const q = { x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n };
+    if (Math.hypot(p.x - q.x, p.y - q.y) <= reach && !isCut(s, q, lineWidthOf(s) / 2)) return true;
   }
   return false;
 }
 
+// whole : ignore les trous laissés par la gomme (elle-même doit pouvoir y repasser).
+function hits(s, p, radius, whole = false) {
+  if (!shown(s) || !sameSide(s, p)) return false;
+  const holes = s.cuts && !whole;
+  if (s.tool === 'text') return inTextBox(s, p, radius) && !(holes && isCut(s, p));
+  const { pts, closed } = s.outline;
+  if (hasFill(s) && inPolygon(p, pts) && !(holes && isCut(s, p))) return true;
+  const reach = radius + lineWidthOf(s) / 2;
+  if (pts.length === 1) return Math.hypot(p.x - pts[0].x, p.y - pts[0].y) <= reach && !(holes && isCut(s, pts[0], lineWidthOf(s) / 2));
+  const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (segDist(p, a, b) <= reach && (!holes || segLeft(s, p, a, b, reach))) return true;
+  }
+  return false;
+}
+
+function beginErase(p) {
+  erasing = true;
+  erasedThisGesture = false;
+  eraseFrom = null;
+  eraseAt(p);
+}
+
+// Fin du geste : ce qui n'a plus rien de visible disparaît pour de bon.
+function endErase() {
+  erasing = false;
+  eraseFrom = null;
+  if (!cutting.size) return;
+  strokes = strokes.filter((s) => !cutting.has(s.id) || !isBlank(s));
+  cutting.clear();
+  commit();
+}
+
+// Dessine l'élément à part et compte ce qu'il en reste (quelques miettes ne comptent pas).
+function isBlank(s) {
+  const b = bboxOf(s);
+  const m = marginOf(s);
+  const w = b.x1 - b.x0 + 2 * m;
+  const h = b.y1 - b.y0 + 2 * m;
+  const k = Math.min(1, 1600 / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * k);
+  c.height = Math.ceil(h * k);
+  const ctx = c.getContext('2d');
+  ctx.scale(k, k);
+  ctx.translate(m - b.x0, m - b.y0);
+  drawStroke(ctx, { ...s, cuts: undefined, opacity: 1 });
+  punchCuts(ctx, s);
+  const px = ctx.getImageData(0, 0, c.width, c.height).data;
+  let left = 0;
+  for (let i = 3; i < px.length; i += 4) if (px[i] > 40 && ++left > 8) return false;
+  return true;
+}
+
+// Gomme « au passage » : perce les éléments touchés entre le dernier point et celui-ci.
+function cutAt(p) {
+  const r = eraserRadius();
+  const from = eraseFrom;
+  if (from && Math.hypot(p.x - from.x, p.y - from.y) < 1.5) return;
+  eraseFrom = p;
+  const steps = from ? Math.max(1, Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / (r / 2))) : 1;
+  const touched = (s) => {
+    for (let i = from ? 0 : 1; i <= steps; i++) {
+      const t = i / steps;
+      const q = from ? { x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t } : p;
+      if (hits(s, q, r, true)) return true;
+    }
+    return false;
+  };
+  const next = strokes.map((s) => {
+    if (s.tool === 'image' || !touched(s)) return s;
+    const cuts = s.cuts || [];
+    const last = cuts[cuts.length - 1];
+    // Même geste, sans interruption : le coup de gomme se prolonge.
+    const goes = from && last && last.pts[last.pts.length - 1] === from;
+    if (!cutting.has(s.id)) {
+      cutting.add(s.id);
+      if (onPage(s)) requestPageSync(s.pin.wid);
+    }
+    return {
+      ...s,
+      cuts: goes ? [...cuts.slice(0, -1), { r, pts: [...last.pts, p] }] : [...cuts, { r, pts: from ? [from, p] : [p] }],
+    };
+  });
+  if (!next.some((s, i) => s !== strokes[i])) return;
+  if (!erasedThisGesture) {
+    snapshot();
+    erasedThisGesture = true;
+  }
+  strokes = next;
+  redraw();
+}
+
 function eraseAt(p) {
+  if (state.eraserMode === 'partial') return cutAt(p);
   const r = eraserRadius();
   let changed = false;
   for (let i = strokes.length - 1; i >= 0; i--) {
-    if (hits(strokes[i], p, r)) {
+    // On gomme le schéma, jamais l'image dessous : elle se supprime par la sélection.
+    if (strokes[i].tool !== 'image' && hits(strokes[i], p, r)) {
       if (!erasedThisGesture) {
         snapshot();
         erasedThisGesture = true;
@@ -721,7 +901,7 @@ const HANDLE_DIRS = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: -3, n: -2, ne: -1 }; /
 const ORIGIN = { x: 0, y: 0 };
 
 const isPath = (s) => s.tool === 'pen';
-const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star']);
+const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star', 'image']);
 const isBox = (s) => BOX_TOOLS.has(s.tool);
 const selItems = () => strokes.filter((s) => selected.has(s.id));
 const selHasText = () => strokes.some((s) => s.tool === 'text' && selected.has(s.id));
@@ -861,18 +1041,23 @@ function handlesOf(items) {
     { id: 'se', lx: r, ly: b },
     { id: 'sw', lx: l, ly: b },
   ];
-  if (F.w >= 40) hs.push({ id: 'n', lx: c, ly: t }, { id: 's', lx: c, ly: b });
-  if (F.h >= 40) hs.push({ id: 'e', lx: r, ly: m }, { id: 'w', lx: l, ly: m });
-  // Poignée de rotation au-dessus du cadre, ou en dessous si elle sortirait de l'écran.
+  // Une image garde ses proportions : seulement les coins.
+  const sides = !items.every((s) => s.tool === 'image');
+  if (sides && F.w >= 40) hs.push({ id: 'n', lx: c, ly: t }, { id: 's', lx: c, ly: b });
+  if (sides && F.h >= 40) hs.push({ id: 'e', lx: r, ly: m }, { id: 'w', lx: l, ly: m });
+  // Poignée de rotation au-dessus du cadre, ou en dessous si elle sortirait de l'écran (ou de la toile).
   let rot = { id: 'rot', lx: c, ly: t - ROT_GAP, bx: c, by: t };
   const w = toWorld({ x: rot.lx, y: rot.ly });
-  if (w.x < 8 || w.y < 8 || w.x > W - 8 || w.y > H - 8) rot = { id: 'rot', lx: c, ly: b + ROT_GAP, bx: c, by: b };
+  const view = boardOnly(items) && boardOn() ? boardArea() : { x: 0, y: 0, w: W, h: H };
+  if (!inArea(view, w, -8)) rot = { id: 'rot', lx: c, ly: b + ROT_GAP, bx: c, by: b };
   hs.push(rot);
   return hs.map((h) => ({ ...h, ...toWorld({ x: h.lx, y: h.ly }) }));
 }
 
 function handleAt(p) {
-  return handlesOf(selItems()).find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= GRAB) || null;
+  const items = selItems();
+  if (!inReach(items, p)) return null;
+  return handlesOf(items).find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= GRAB) || null;
 }
 
 function handleCursor(id) {
@@ -886,7 +1071,7 @@ function handleCursor(id) {
 // Le point tombe-t-il dans le cadre de la sélection ?
 function onSelection(p) {
   const items = selItems();
-  if (!items.length) return false;
+  if (!items.length || !inReach(items, p)) return false;
   if (isLoneArrow(items)) return hits(items[0], p, 8);
   const { F } = frameOf(items);
   const q = toLocal(p);
@@ -900,7 +1085,7 @@ function itemAt(p) {
   let best = null;
   let area = Infinity;
   for (const s of strokes) {
-    if (!isBox(s) || !shown(s)) continue;
+    if (!isBox(s) || !shown(s) || !sameSide(s, p)) continue;
     const r = rectOf(s.from, s.to);
     const q = rotatePoint(p, -(s.angle || 0), { x: r.x + r.w / 2, y: r.y + r.h / 2 });
     let inside = q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h;
@@ -970,7 +1155,28 @@ function inMarquee(s, r) {
 // M : matrice affine. k : facteur appliqué à la taille d'un texte. turn : rotation exacte
 // (en radians) quand M est une rotation, pour que l'angle des formes reste propre.
 // L'épaisseur des traits ne change jamais.
-function transformed(s, M, { k = 1, turn = null } = {}) {
+function transformed(s, M, opts = {}) {
+  const n = reshaped(s, M, opts);
+  if (s.cuts) {
+    // Un texte ne se déforme pas : ses trous suivent sa taille, son angle et son centre.
+    const mid = (t) => {
+      const b = textBox(t);
+      return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    };
+    n.cuts = movedCuts(s.cuts, s.tool === 'text' ? similarity(mid(s), mid(n), n.size / s.size, opts.turn || 0) : M);
+  }
+  return n;
+}
+
+// Amène c en d, avec un agrandissement k et une rotation a.
+const similarity = (c, d, k, a) =>
+  compose(translation(d.x - c.x, d.y - c.y), compose(rotationAround(a, c), scalingAround(k, k, c)));
+function movedCuts(cuts, M) {
+  const k = Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2]));
+  return cuts.map((c) => ({ r: Math.max(1, c.r * k), pts: c.pts.map((p) => apply(M, p)) }));
+}
+
+function reshaped(s, M, { k = 1, turn = null } = {}) {
   if (s.tool === 'text') {
     const b = textBox(s);
     const c = apply(M, { x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -982,7 +1188,7 @@ function transformed(s, M, { k = 1, turn = null } = {}) {
     }
     // Le texte garde son centre : il grandit et tourne autour de lui.
     const nb = textBox(n);
-    const pad = padOf(n.size);
+    const pad = padOf(n.size) * zoomOf(n);
     n.x = c.x - nb.w / 2 + pad;
     n.y = c.y - nb.h / 2 + pad;
     return n;
@@ -1068,6 +1274,8 @@ function pruneSelection() {
   if (next.length !== selected.size) setSelection(next);
 }
 
+const clampTo = (r, p) => ({ x: Math.max(r.x, Math.min(r.x + r.w, p.x)), y: Math.max(r.y, Math.min(r.y + r.h, p.y)) });
+
 // Applique fn à chaque élément sélectionné, en une seule étape d'annulation.
 function applyToSelection(fn) {
   if (!selected.size) return false;
@@ -1114,8 +1322,10 @@ function duplicateSelection() {
 
 function selectAll() {
   commitEditor();
-  if (!strokes.length) return;
-  setSelection(strokes.filter(shown).map((s) => s.id));
+  // Toile affichée : ⌘A prend son contenu, et seulement lui.
+  const items = strokes.filter((s) => shown(s) && !!s.board === boardOn());
+  if (!items.length) return;
+  setSelection(items.map((s) => s.id));
   updateHover();
 }
 
@@ -1154,7 +1364,7 @@ function beginHandle(h, p) {
   if (h.id === 'rot') return beginRotate(p);
   const g = gestureBase('resize', p);
   const { G, m } = frameOf(g.items);
-  Object.assign(g, { handle: h.id, G, m, a: selAngle, textOnly: g.items.every((s) => s.tool === 'text') });
+  Object.assign(g, { handle: h.id, G, m, a: selAngle, keepRatio: g.items.every((s) => s.tool === 'text' || s.tool === 'image') });
   if (h.id === 'from' || h.id === 'to') {
     const end = g.items[0][h.id];
     g.off = { x: p.x - end.x, y: p.y - end.y };
@@ -1225,6 +1435,12 @@ function resizeTo(g, p) {
     if (mods.shift) q = constrain(s[h === 'from' ? 'to' : 'from'], q, true, 'arrow');
     const n = { ...s, [h]: q };
     n.outline = outlineOf(n);
+    if (s.cuts) {
+      const v = { x: s.to.x - s.from.x, y: s.to.y - s.from.y };
+      const u = { x: n.to.x - n.from.x, y: n.to.y - n.from.y };
+      const k = Math.hypot(u.x, u.y) / Math.max(1, Math.hypot(v.x, v.y));
+      n.cuts = movedCuts(s.cuts, similarity(s.from, n.from, k, Math.atan2(u.y, u.x) - Math.atan2(v.y, v.x)));
+    }
     strokes[g.idx[0]] = n;
     return;
   }
@@ -1253,8 +1469,8 @@ function resizeTo(g, p) {
   }
   const corner = h.length === 2;
   const sign = (v) => (v < 0 ? -1 : 1);
-  // ⇧ sur un coin (ou une sélection de textes) : garde les proportions.
-  if (corner && (mods.shift || g.textOnly)) {
+  // ⇧ sur un coin (ou une sélection de textes et d'images) : garde les proportions.
+  if (corner && (mods.shift || g.keepRatio)) {
     const k = gw > 0.5 && gh > 0.5 ? Math.max(Math.abs(sx), Math.abs(sy)) : gw > 0.5 ? Math.abs(sx) : Math.abs(sy);
     sx = sign(sx) * k;
     sy = sign(sy) * k;
@@ -1283,9 +1499,11 @@ function updateGesture() {
   const p = pointer;
   if (g.type === 'marquee') {
     g.end = p;
-    const r = rectOf(g.start, p);
+    // Sur la toile, rien de ce qui dépasse de la feuille n'est pris.
+    const end = onBoard(g.start) ? clampTo(boardArea(), p) : p;
+    const r = rectOf(g.start, end);
     const ids = new Set(g.base);
-    if (r.w > 2 || r.h > 2) for (const s of strokes) if (inMarquee(s, r)) ids.add(s.id);
+    if (r.w > 2 || r.h > 2) for (const s of strokes) if (sameSide(s, g.start) && inMarquee(s, r)) ids.add(s.id);
     setSelection(ids);
     renderLive();
     return;
@@ -1426,7 +1644,9 @@ function drawSelection(ctx) {
 
 // Petite pilule sous la sélection : nombre d'éléments, pivoter, dupliquer, supprimer.
 function placeSelbar() {
-  const items = mode === 'draw' && !edit ? selItems() : [];
+  let items = mode === 'draw' && !edit ? selItems() : [];
+  // Sélection sortie de la feuille en défilant : plus de pilule.
+  if (boardOnly(items) && boardOn() && !items.some((s) => inMarquee(s, boardArea()))) items = [];
   selbar.hidden = !items.length;
   if (!items.length) return;
   selbar.classList.toggle('busy', !!gesture);
@@ -1565,16 +1785,20 @@ live.addEventListener('pointerdown', (e) => {
   closeFontPop();
   closeColorPop();
   closeShapePop();
+  closeEraserPop();
   if (edit) {
     // Un clic hors de l'éditeur valide le texte en cours.
     commitEditor();
     return;
   }
+  if (state.tool === 'mouse') {
+    // Mode souris : cliquer sur la toile reprend le dessin.
+    setState({ tool: lastDrawTool });
+    return;
+  }
   if (rubber) {
     live.setPointerCapture(e.pointerId);
-    erasing = true;
-    erasedThisGesture = false;
-    eraseAt(p);
+    beginErase(p);
     return;
   }
   if (startSelectGesture(p, e)) {
@@ -1598,9 +1822,7 @@ live.addEventListener('pointerdown', (e) => {
   }
   live.setPointerCapture(e.pointerId);
   if (state.tool === 'eraser') {
-    erasing = true;
-    erasedThisGesture = false;
-    eraseAt(p);
+    beginErase(p);
     return;
   }
   current = {
@@ -1610,6 +1832,7 @@ live.addEventListener('pointerdown', (e) => {
     ...(state.opacity < 1 && { opacity: state.opacity }),
     size: state.size,
     ...(isShapeTool(state.tool) && shapeProps(state.tool)),
+    ...(onBoard(p) && { board: true }),
     points: [p],
     from: p,
     to: p,
@@ -1688,7 +1911,7 @@ function endGesture() {
     return;
   }
   if (erasing) {
-    erasing = false;
+    endErase();
     return;
   }
   if (!current) return;
@@ -1724,7 +1947,7 @@ live.addEventListener('dblclick', (e) => {
 function moveCursor() {
   let d;
   if (eraserShown()) d = eraserRadius() * 2;
-  else d = Math.max(state.size, 6);
+  else d = Math.max(state.size * (onBoard(pointer) ? liveZoom() : 1), 6);
   cursorEl.style.width = `${d}px`;
   cursorEl.style.height = `${d}px`;
   cursorEl.style.transform = `translate(${pointer.x - d / 2}px, ${pointer.y - d / 2}px)`;
@@ -1750,17 +1973,8 @@ const bar = $('#bar');
 const textbar = $('#textbar');
 const selbar = $('#selbar');
 const selCount = $('#selcount');
-for (const el of [bar, textbar, selbar]) {
-  // mouseenter / mouseleave : seuls événements transmis quand les clics traversent la fenêtre.
-  el.addEventListener('mouseenter', () => {
-    overBar = true;
-    if (state.tool === 'mouse') api.setPointerThrough(false);
-  });
-  el.addEventListener('mouseleave', () => {
-    if (barMove) return; // la barre suit le pointeur : elle garde les clics jusqu'au relâché
-    overBar = false;
-    if (state.tool === 'mouse') api.setPointerThrough(true);
-  });
+// Au-dessus d'un élément d'interface, le pinceau laisse la place au curseur habituel.
+function overUIOn(el) {
   el.addEventListener('pointerenter', () => {
     overUI = true;
     setHoverCursor('');
@@ -1770,6 +1984,20 @@ for (const el of [bar, textbar, selbar]) {
     overUI = false;
     updateCursorStyle();
   });
+}
+overUIOn($('#board'));
+for (const el of [bar, textbar, selbar]) {
+  // mouseenter / mouseleave : seuls événements transmis quand les clics traversent la fenêtre.
+  el.addEventListener('mouseenter', () => {
+    overBar = true;
+    if (state.tool === 'mouse') api.setPointerThrough(false);
+  });
+  el.addEventListener('mouseleave', () => {
+    if (barMove) return; // la barre suit le pointeur : elle garde les clics jusqu'au relâché
+    overBar = false;
+    if (state.tool === 'mouse') api.setPointerThrough(!overBoard);
+  });
+  overUIOn(el);
   // Cliquer sur un bouton ne doit pas retirer le focus du texte en cours de frappe.
   el.addEventListener('mousedown', (e) => {
     if (!e.target.closest('input')) e.preventDefault();
@@ -1793,6 +2021,10 @@ function button(cls, html, title, onClick) {
 function buildBar() {
   const tools = $('#tools');
   for (const t of TOOLS) {
+    if (t.id === 'eraser') {
+      tools.append($('#eraserpick'));
+      continue;
+    }
     const b = button('tbtn', ICONS[t.id], `${t.label} (${t.key})`, () => setState({ tool: t.id }));
     b.dataset.tool = t.id;
     tools.append(b);
@@ -1800,7 +2032,9 @@ function buildBar() {
     if (t.id === 'pen') tools.append($('#shapepick'));
   }
   buildShapePop();
+  buildEraserPop();
   buildSticky();
+  buildBoard();
   tools.prepend(toolPill);
   // La barre apparaît ou change de taille : la pastille se recale.
   new ResizeObserver(() => movePill(true)).observe(tools);
@@ -1948,7 +2182,7 @@ function pickOpacity(o) {
 
 function pickSize(sz) {
   setState({ size: sz });
-  applyToSelection((s) => (s.tool === 'text' || s.size === sz ? s : { ...s, size: sz }));
+  applyToSelection((s) => (s.tool === 'text' || s.tool === 'image' || s.size === sz ? s : { ...s, size: sz }));
 }
 
 // Pastille de l'outil actif. Elle glisse d'un bouton à l'autre (transition CSS,
@@ -1985,7 +2219,7 @@ function updateBar() {
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
   const clear = $('#clear');
-  clear.disabled = !strokes.length;
+  clear.disabled = !strokes.some((s) => !s.board || boardOn());
   clear.title = selected.size ? 'Supprimer la sélection (⌫)' : 'Tout effacer (C)';
   updateTextBar();
 }
@@ -2001,6 +2235,7 @@ function setState(patch, { persist = true } = {}) {
       closeFontPop();
     }
     if (gesture) cancelGesture();
+    closeEraserPop();
     // Les outils de dessin repartent d'une feuille sans sélection ; l'outil Sélection la garde.
     if (state.tool !== 'select') setSelection([]);
     if (state.tool === 'mouse' || prevTool === 'mouse') {
@@ -2027,6 +2262,7 @@ function setState(patch, { persist = true } = {}) {
       color: state.color,
       opacity: state.opacity,
       size: state.size,
+      eraserMode: state.eraserMode,
       shapeKind: state.shape.kind,
       shapeDash: state.shape.dash,
       shapeFill: state.shape.fill,
@@ -2046,14 +2282,17 @@ function styleEditor() {
   if (!edit) return;
   const t = state.text;
   const pad = padOf(t.size);
+  const z = zoomOf(edit);
   const ink = t.bg === 'fill' ? contrastOf(state.color) : state.color;
   editor.style.font = fontOf(t);
   editor.style.lineHeight = `${lineHeightOf(t.size)}px`;
   editor.style.padding = `${pad}px`;
-  editor.style.left = `${edit.x - pad}px`;
-  editor.style.top = `${edit.y - pad}px`;
+  editor.style.left = `${edit.x - pad * z}px`;
+  editor.style.top = `${edit.y - pad * z}px`;
   // Un texte tourné se modifie tourné (rotation autour du centre, comme sur le canvas).
-  editor.style.transform = edit.angle ? `rotate(${edit.angle}rad)` : '';
+  // Sur une toile zoomée, il grandit depuis son coin haut gauche, comme sur le canvas.
+  const grow = z === 1 ? '' : `translate(${(z - 1) * 50}%, ${(z - 1) * 50}%) `;
+  editor.style.transform = `${grow}${edit.angle ? `rotate(${edit.angle}rad) ` : ''}${z === 1 ? '' : `scale(${z})`}`;
   editor.style.textAlign = t.align;
   editor.style.textDecoration = t.underline ? 'underline' : 'none';
   editor.style.setProperty('--pad', `${pad}px`);
@@ -2101,12 +2340,13 @@ function openEditor(p, index = -1, initial = '') {
     state.text = { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, align: s.align, bg: s.bg };
     strokes = strokes.filter((_, j) => j !== index);
     redraw();
-    edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap };
+    edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap, board: s.board };
     if (onPage(s)) requestPageSync(s.pin.wid);
     editor.textContent = s.text;
   } else {
     // Le clic tombe au milieu de la première ligne.
-    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, angle: 0, orig: null, index: strokes.length, snap };
+    const on = onBoard(p);
+    edit = { x: p.x, y: p.y - (lineHeightOf(state.text.size) / 2) * zoomOf({ board: on }), angle: 0, orig: null, index: strokes.length, snap, board: on };
     editor.textContent = initial;
   }
   document.body.classList.add('editing');
@@ -2114,6 +2354,7 @@ function openEditor(p, index = -1, initial = '') {
   editor.hidden = false;
   styleEditor();
   syncEmpty();
+  markBlank();
   updateBar();
   updateTextBar();
   editor.focus();
@@ -2151,6 +2392,7 @@ function commitEditor() {
   const s = { id: e.orig ? e.orig.id : newId(), tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
   if (state.opacity < 1) s.opacity = state.opacity;
   if (e.angle) s.angle = e.angle;
+  if (e.board) s.board = true;
   const o = e.orig;
   if (o && o.pin) s.pin = o.pin;
   else if (!o) pinNew(s);
@@ -2433,6 +2675,7 @@ bar.addEventListener('pointerdown', (e) => {
   closeFontPop();
   closeColorPop();
   closeShapePop();
+  closeEraserPop();
   const c = barCenter();
   barMove = { id: e.pointerId, dx: e.clientX - c.x, dy: e.clientY - c.y, moved: false };
   bar.setPointerCapture(e.pointerId);
@@ -2650,6 +2893,7 @@ function placeColorPop() {
 function openColorPop() {
   closeFontPop();
   closeShapePop();
+  closeEraserPop();
   picker.before = state.color;
   picker.beforeOpacity = state.opacity;
   picker.color = null;
@@ -2789,6 +3033,7 @@ function cssToHex(css) {
 
 document.addEventListener('pointerdown', (e) => {
   if (!colorPop.hidden && !e.target.closest('.colorpick') && !e.target.closest('#bar')) closeColorPop();
+  if (!eraserPop.hidden && !e.target.closest('#bar')) closeEraserPop();
   if (!shapePop.hidden && !e.target.closest('.shapepick') && !e.target.closest('#bar')) closeShapePop();
 });
 
@@ -2820,7 +3065,7 @@ function shapeProps(tool) {
   };
 }
 
-const isShapeItem = (s) => s.tool === 'arrow' || isBox(s);
+const isShapeItem = (s) => s.tool === 'arrow' || (isBox(s) && s.tool !== 'image');
 
 // Applique une forme ou un style à un élément existant (une ligne reste une ligne,
 // une forme à cadre reste une forme à cadre).
@@ -2952,6 +3197,7 @@ function placePop(el) {
 }
 
 function openShapePop() {
+  closeEraserPop();
   closeFontPop();
   closeColorPop();
   shapePop.hidden = false;
@@ -2983,6 +3229,70 @@ function buildShapePop() {
     b.dataset.kind = k.id;
     kinds.append(b);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Signet Gomme (E) : retirer la forme entière, ou seulement l'endroit où la gomme passe
+// ---------------------------------------------------------------------------
+const eraserBtn = $('#eraser-btn');
+const eraserPop = $('#eraser-pop');
+
+const ERASER_ART = {
+  object: '<svg viewBox="0 0 96 40" aria-hidden="true"><path class="gone" d="M8 28C22 6 34 34 48 20S74 10 88 22"/><circle cx="48" cy="20" r="9"/></svg>',
+  partial: '<svg viewBox="0 0 96 40" aria-hidden="true"><path d="M8 28C18 12 26 21 34 25"/><path d="M62 15C70 11 80 14 88 22"/><circle cx="48" cy="20" r="9"/></svg>',
+};
+
+function renderEraser() {
+  const m = ERASER_MODES.find((o) => o.id === state.eraserMode);
+  eraserBtn.title = `Gomme (E) · ${m.label.toLowerCase()}`;
+  for (const b of $('#ep-modes').children) {
+    const on = b.dataset.mode === m.id;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+
+function setEraserMode(id) {
+  setState({ eraserMode: id });
+  renderEraser();
+}
+
+function openEraserPop() {
+  closeFontPop();
+  closeColorPop();
+  closeShapePop();
+  eraserPop.hidden = false;
+  placePop(eraserPop);
+  eraserBtn.classList.add('open');
+}
+
+function closeEraserPop() {
+  if (eraserPop.hidden) return;
+  eraserPop.hidden = true;
+  eraserBtn.classList.remove('open');
+}
+
+// E : prend la gomme ; encore E : change de mode.
+function eraserKey() {
+  if (state.tool !== 'eraser') return setState({ tool: 'eraser' });
+  const m = ERASER_MODES.find((o) => o.id !== state.eraserMode);
+  setEraserMode(m.id);
+  toast(`Gomme · ${m.label.toLowerCase()}`, 1400);
+}
+
+function buildEraserPop() {
+  eraserBtn.innerHTML = `${ICONS.eraser}<span class="smark"></span>`;
+  eraserBtn.addEventListener('click', () => {
+    if (state.tool !== 'eraser') setState({ tool: 'eraser' });
+    if (eraserPop.hidden) openEraserPop();
+    else closeEraserPop();
+  });
+  for (const m of ERASER_MODES) {
+    const b = button('ep-mode', `${ERASER_ART[m.id]}<b>${m.label}</b><span>${m.desc}</span>`, '', () => setEraserMode(m.id));
+    b.dataset.mode = m.id;
+    $('#ep-modes').append(b);
+  }
+  renderEraser();
 }
 
 // ---------------------------------------------------------------------------
@@ -3024,6 +3334,7 @@ function titleMatches(pin, win) {
 
 // Un dessin accroché ne se voit (et ne s'attrape) que si sa fenêtre et sa page sont là.
 function shown(s) {
+  if (s.board) return boardOn();
   if (!s.pin) return true;
   const win = winById.get(s.pin.wid);
   return !!win && (onPage(s) ? pageShown(s) : titleMatches(s.pin, win));
@@ -3042,7 +3353,7 @@ function useWindows(list) {
 // Une première réponse tout de suite avec la liste connue, puis la bonne, demandée à macOS.
 const pinTo = (win) => ({ wid: win.id, title: normTitle(win.title), app: win.app, page: !!win.browser });
 function pinNew(s) {
-  if (!settings.sticky) return;
+  if (!settings.sticky || s.board) return;
   syncPins();
   const b = bboxOf(s);
   const c = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
@@ -3359,6 +3670,7 @@ let scrollAsked = 0;
 live.addEventListener(
   'wheel',
   (e) => {
+    if (wheelOnBoard(e)) return;
     if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy() || e.ctrlKey) return;
     wheelToPage(e);
     if (Date.now() - scrollAsked < 60) return;
@@ -3366,7 +3678,7 @@ live.addEventListener(
     cursorEl.classList.remove('visible');
     api.scrollThrough();
   },
-  { passive: true }
+  { passive: false }
 );
 api.onScrolled(() => {
   updateCursorStyle();
@@ -3445,6 +3757,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!fontPop.hidden) return closeFontPop();
     if (!shapePop.hidden) return closeShapePop();
+    if (!eraserPop.hidden) return closeEraserPop();
     if (!colorPop.hidden) {
       closeColorPop();
       return focusEditor();
@@ -3492,6 +3805,15 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
+  // ⌘+ ⌘− ⌘0 : zoom de la toile. Une touche AZERTY donne « à » pour 0 : on lit aussi e.code.
+  if (mod && boardOn()) {
+    const dir = key === '+' || key === '=' ? 1 : key === '-' ? -1 : key === '0' || e.code === 'Digit0' || e.code === 'Numpad0' ? 0 : null;
+    if (dir !== null) {
+      e.preventDefault();
+      return dir ? stepZoom(dir) : zoomTo(1);
+    }
+  }
+
   if (mod && (key === 'z' || key === 'y')) {
     e.preventDefault();
     if (key === 'y' || e.shiftKey) redo();
@@ -3525,12 +3847,14 @@ window.addEventListener('keydown', (e) => {
   }
 
   const tool = TOOLS.find((t) => t.key.toLowerCase() === key);
-  if (tool) return setState({ tool: tool.id });
+  if (tool) return tool.id === 'eraser' ? !e.repeat && eraserKey() : setState({ tool: tool.id });
   const shape = SHAPES.find((k) => k.key && k.key.toLowerCase() === key);
   if (shape) return pickShape(shape.id);
   // F : signet Formes. S : mode sticky.
   if (key === 'f') return toggleShapePop();
   if (key === 's') return toggleSticky();
+  // B : toile blanche.
+  if (key === 'b') return e.repeat ? undefined : toggleBoard();
 
   // Chiffres 1-8 : couleurs (on lit e.code pour que ça marche aussi en AZERTY).
   const digit = /^Digit([1-8])$/.exec(e.code) || /^Numpad([1-8])$/.exec(e.code);
@@ -3555,7 +3879,9 @@ window.addEventListener('keydown', (e) => {
       applyToSelection((s) =>
         s.tool === 'text'
           ? textPatched(s, { size: clampTextSize(s.size + (up ? 1 : -1) * textStep(s.size)) })
-          : { ...s, size: next(s.size) }
+          : s.tool === 'image'
+            ? s
+            : { ...s, size: next(s.size) }
       );
       return toast(up ? 'Sélection plus épaisse' : 'Sélection plus fine');
     }
@@ -3621,28 +3947,34 @@ function applySettings(s) {
       color: COLORS.normalize(settings.color) || state.color,
       opacity: COLORS.clampOpacity(settings.opacity ?? state.opacity),
       size: Number(settings.size) || state.size,
+      eraserMode: settings.eraserMode === 'partial' ? 'partial' : 'object',
     },
     { persist: false }
   );
+  renderEraser();
 }
 
 api.onSettings(applySettings);
 
 api.onMode((m, s, insets, opts) => {
   if (m !== 'draw') {
+    if (erasing) endErase();
     commitEditor();
     closeFontPop();
     closeColorPop();
     drag = null;
     if (gesture) cancelGesture();
     closeShapePop();
+    closeEraserPop();
     setSelection([]);
     setHoverCursor('');
     if (state.tool === 'mouse') setState({ tool: lastDrawTool }, { persist: false });
   }
-  // En sortant, seuls les dessins accrochés restent, sauf si on garde tout.
-  if (m === 'persist' && opts && !opts.keepLoose && strokes.some((s) => !s.pin)) {
-    strokes = strokes.filter((s) => s.pin);
+  settleBoard();
+  // En sortant, seuls les dessins accrochés restent, sauf si on garde tout. La toile se
+  // masque avec son contenu, et revient telle quelle au prochain mode dessin.
+  if (m === 'persist' && opts && !opts.keepLoose && strokes.some((s) => !s.pin && !s.board)) {
+    strokes = strokes.filter((s) => s.pin || s.board);
     undoStack = [];
     redoStack = [];
     commit();
@@ -3655,6 +3987,10 @@ api.onMode((m, s, insets, opts) => {
     stage.style.setProperty('--inset-bottom', `${insets.bottom}px`);
   }
   document.body.classList.toggle('drawing', m === 'draw');
+  endPicking();
+  placeBoard();
+  refitBoard();
+  redraw();
   placeToolbar();
   if (m === 'draw') {
     // relance l'animation "pop"
