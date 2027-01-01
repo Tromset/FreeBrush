@@ -88,7 +88,7 @@ Le site et le bouton de mise à jour lisent la dernière Release : une version n
 1. augmente la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `src-tauri/Cargo.lock` ;
 2. fusionne sur `main` ;
 3. sur un Mac, `freebrush update --no-app` puis `freebrush dmg` : le `.dmg` universel s'affiche dans le Finder ;
-4. crée [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) au tag `v<version>` (`v2.0.0`, sans point après le « v » : `freebrush dmg` affiche le bon) et joins-y le `.dmg` sans le renommer (pas `--native` : seul l'universel est proposé).
+4. crée [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) au tag `v<version>` (`v2.1.0`, sans point après le « v » : `freebrush dmg` affiche le bon) et joins-y le `.dmg` sans le renommer (pas `--native` : seul l'universel est proposé).
 
 Aucune action GitHub ne tourne sur ce dépôt : avant de publier, lance `npm test` et `npm run test:page` sur le Mac. Netlify, lui, redéploie le site tout seul à chaque fusion.
 
@@ -106,7 +106,7 @@ Comme l'app, le site doit marcher dans Safari 15, et sans animation quand « Ré
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-2.0.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-2.1.0-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
