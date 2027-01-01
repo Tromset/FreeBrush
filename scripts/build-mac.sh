@@ -102,4 +102,5 @@ if [ "$DMG" = 1 ]; then
   done
   rm -rf "$STAGE"
   echo "✦ Prêt à partager : $DMG_PATH ($(du -sh "$DMG_PATH" | cut -f1))"
+  [ "$ARCH" = universal ] && echo "  Tag de la Release, à recopier tel quel : v$VERSION" || true
 fi
