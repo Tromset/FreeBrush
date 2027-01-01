@@ -43,8 +43,8 @@ body {
   font-weight: 800;
   font-size: 21px;
   letter-spacing: -0.2px;
-  color: var(--color-logo-primary);
-  -webkit-text-stroke: 3px var(--color-wordmark-stroke);
+  color: #fff;
+  -webkit-text-stroke: 3px var(--color-logo-stroke);
   paint-order: stroke fill;
 }
 .wordmark.big {

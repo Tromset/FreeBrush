@@ -508,7 +508,7 @@ section {
 /* Plaque d'aluminium brossé : fines rayures horizontales sous un reflet doux. */
 .board {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: clamp(6px, 0.9vw, 12px);
   padding: clamp(10px, 1.5vw, 20px);
   border-radius: clamp(18px, 2.4vw, 32px);
@@ -572,6 +572,173 @@ section {
     0 0 0 1.5px #101113,
     0 0 0 3px rgba(141, 185, 255, 0.9),
     0 0 22px 4px rgba(37, 99, 235, 0.6);
+}
+
+/* ---------------- Toile ---------------- */
+.canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: clamp(36px, 6vw, 96px);
+  max-width: calc(1240px + 2 * var(--side));
+  margin-inline: auto;
+  padding-bottom: clamp(20px, 3vw, 50px);
+}
+.say h2 {
+  margin-bottom: 20px;
+}
+.say ul {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.say li {
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.see {
+  margin-top: 14px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 5px;
+  cursor: pointer;
+}
+/* La feuille a ses propres couleurs : elle ne suit pas le thème de la page. */
+.page {
+  --sheet: #fff;
+  --dot: #d4d8de;
+  --bar: #f7f8f9;
+  --rule: #e3e6ea;
+  --ink: #0f0f0f;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--sheet);
+  background-image: radial-gradient(circle at 1.5px 1.5px, var(--dot) 1.3px, transparent 1.8px);
+  background-size: 24px 24px;
+  color: var(--ink);
+  box-shadow:
+    0 0 0 1px rgba(128, 128, 128, 0.28),
+    0 36px 70px -20px rgba(20, 30, 60, 0.42);
+  transition:
+    background-color 450ms ease,
+    color 450ms ease;
+}
+.page.dark {
+  --sheet: #1e1f22;
+  --dot: #3d4046;
+  --bar: #2a2c30;
+  --rule: #3a3d43;
+  --ink: #fbfbfb;
+}
+.page-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 6px 0 16px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bar);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 450ms ease;
+}
+#lamp {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#lamp:hover {
+  background: var(--rule);
+}
+#lamp svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#lamp path,
+#lamp g {
+  transform-origin: 12px 12px;
+  transition:
+    opacity 250ms ease,
+    transform 450ms var(--out);
+}
+.sun,
+.dark .moon {
+  opacity: 0;
+  transform: rotate(-70deg) scale(0.5);
+}
+.dark .sun {
+  opacity: 1;
+  transform: none;
+}
+.page-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.page-art text {
+  fill: currentColor;
+  font: 700 26px/1 var(--display);
+}
+.draw path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.draw .red {
+  stroke: #dc2626;
+}
+.draw .blue {
+  stroke: #2563eb;
+}
+.page.wait .draw path,
+.page.in:not(.drawn) .draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.page.drawn .draw path {
+  animation: pen 800ms 500ms cubic-bezier(0.5, 0, 0.2, 1) backwards;
+  stroke-dasharray: 1;
+}
+.page.drawn .draw path:nth-child(2) {
+  animation-delay: 1300ms;
+}
+.page.drawn .draw path:nth-child(3) {
+  animation-delay: 1950ms;
+  animation-duration: 300ms;
+}
+.page.drawn .draw path:nth-child(4) {
+  animation-delay: 2250ms;
+}
+@keyframes pen {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  1% {
+    opacity: 1;
+  }
 }
 
 /* ---------------- Installer ---------------- */
@@ -744,6 +911,9 @@ pre {
   border-radius: 10px;
   background: var(--wash);
 }
+.steps .cmd {
+  margin: 12px 0;
+}
 .cmd pre {
   flex: 1;
   min-width: 0;
@@ -822,6 +992,7 @@ footer {
 }
 
 @media (max-width: 860px) {
+  .canvas,
   .install {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -843,8 +1014,18 @@ footer {
   .meta {
     min-height: 3.2em;
   }
+  /* Sept touches : quatre, puis trois un peu plus larges. */
   .board {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(12, 1fr);
+  }
+  .key {
+    grid-column: span 3;
+    aspect-ratio: auto;
+    height: 84px;
+    padding: 11px 12px;
+  }
+  .key:nth-child(n + 5) {
+    grid-column: span 4;
   }
   .key b {
     font-size: 30px;

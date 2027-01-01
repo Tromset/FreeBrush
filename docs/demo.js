@@ -34,6 +34,11 @@
     minus: svg('<path d="M5 12h14"/>'),
     plus: svg('<path d="M5 12h14"/><path d="M12 5v14"/>'),
     x: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+    board: svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18"/><path d="M7 16.5c1.6-3 3-3 4.2-1.2s2.6 1.6 5.8-1.8"/>'),
+    image: svg('<rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15.5-4-4L6 21"/>'),
+    center: svg('<path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="2.5"/>'),
+    moon: svg('<path d="M12 3a6.4 6.4 0 0 0 9 9 9 9 0 1 1-9-9z"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
     palette: svg('<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z"/>'),
     pause: svg('<path d="M8.5 5.5v13M15.5 5.5v13"/>'),
     play: svg('<path d="M7 4.8v14.4a.6.6 0 0 0 .92.5l11.2-7.2a.6.6 0 0 0 0-1L7.92 4.3a.6.6 0 0 0-.92.5z"/>'),
@@ -217,7 +222,7 @@
   root.innerHTML = `
 <div class="fbd">
   <div class="fbd-mac">
-    <div class="fbd-screen" tabindex="0" role="group" aria-label="Démo interactive de FreeBrush. Entrée pour prendre la main, puis P stylo, F formes, T texte, E gomme, S sticky, M souris, C tout effacer, Échap pour quitter.">
+    <div class="fbd-screen" tabindex="0" role="group" aria-label="Démo interactive de FreeBrush. Entrée pour prendre la main, puis P stylo, F formes, T texte, E gomme, S sticky, B toile, M souris, C tout effacer, Échap pour quitter.">
       <canvas class="fbd-wall"></canvas>
       <div class="fbd-desk" aria-hidden="true">
         ${Object.keys(WINDOWS).map((id) => `<div class="fbd-win fbd-win-${id}" data-win="${id}">${WINDOWS[id].html}</div>`).join('')}
@@ -227,8 +232,13 @@
         </div>
       </div>
       <canvas class="fbd-cv fbd-base"></canvas>
+      <div class="fbd-board" hidden>
+        <div class="fbd-bhead"><span class="fbd-bname">Toile</span><div class="fbd-btools"></div></div>
+        <div class="fbd-sheet"><canvas class="fbd-bcv"></canvas><p class="fbd-bhelp">Dessine ici, ou glisse une image</p></div>
+        ${['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'].map((d) => `<i class="fbd-bedge" data-e="${d}"></i>`).join('')}
+      </div>
+      <input class="fbd-file" type="file" accept="image/*" multiple hidden>
       <canvas class="fbd-cv fbd-live"></canvas>
-      <div class="fbd-frame"></div>
       <div class="fbd-edit" hidden><textarea rows="1" wrap="off" spellcheck="false" autocomplete="off" aria-label="Texte à écrire sur l’écran" placeholder="Tape ton texte…"></textarea><i class="fbd-caret"></i></div>
       <div class="fbd-ring"></div>
       <div class="fbd-stage">
@@ -250,6 +260,7 @@
             <div class="fbd-group fbd-wide" data-g="sizes"></div>
             <span class="fbd-sep"></span>
             <button type="button" class="fbd-tbtn fbd-sticky" role="switch" aria-checked="false" aria-label="Sticky : coller les dessins à la fenêtre" title="Sticky (S) : coller les dessins à la fenêtre et à l’endroit de la page">${ICONS.splash}<span class="fbd-check"></span></button>
+            <button type="button" class="fbd-tbtn fbd-bbtn" aria-pressed="false" aria-label="Toile : dessiner sur une feuille, avec des images" title="Toile (B) : dessiner sur une feuille, avec des images">${ICONS.board}</button>
             <span class="fbd-sep"></span>
             <div class="fbd-group" data-g="actions"></div>
             <button type="button" class="fbd-x fbd-wide" aria-label="Quitter le mode dessin" title="Quitter le mode dessin (Échap)">${ICONS.x}</button>
@@ -264,7 +275,7 @@
   </div>
   <div class="fbd-controls">
     <button type="button" class="fbd-pp"></button>
-    <div class="fbd-chaps" role="group" aria-label="Chapitres de la démo">${['Activer', 'Entourer', 'Annoter', 'Coller aux fenêtres'].map((t, i) => `<button type="button" class="fbd-chap" data-ch="${i}"><span>${t}</span><i><b></b></i></button>`).join('')}</div>
+    <div class="fbd-chaps" role="group" aria-label="Chapitres de la démo">${['Activer', 'Entourer', 'Annoter', 'Coller aux fenêtres', 'Ouvrir une toile'].map((t, i) => `<button type="button" class="fbd-chap" data-ch="${i}"><span>${t}</span><i><b></b></i></button>`).join('')}</div>
     <button type="button" class="fbd-main"></button>
   </div>
 </div>`;
@@ -296,6 +307,13 @@
   const paletteBtn = $('.fbd-pbtn');
   const stickyBtn = $('.fbd-sticky');
   const colorPop = $('.fbd-cpop');
+  const boardBtn = $('.fbd-bbtn');
+  const boardEl = $('.fbd-board');
+  const boardHead = $('.fbd-bhead');
+  const sheet = $('.fbd-sheet');
+  const bcv = $('.fbd-bcv');
+  const gctx = bcv.getContext('2d');
+  const fileEl = $('.fbd-file');
 
   // -------------------------------------------------------------------------
   // État
@@ -315,6 +333,7 @@
     color: PALETTE[0],
     size: 6,
     sticky: false,
+    eraser: 'object', // forme entière, ou « partial » : seulement au passage
     shape: { kind: 'arrow', dash: 'solid', fill: 'none', round: false },
     text: { size: 32, bold: false, italic: false, underline: false, bg: 'none' },
   };
@@ -331,6 +350,9 @@
   let pointer = { x: 0, y: 0 };
   let lastId = 0;
   let pinnedBefore = false;
+  // Toile : sa feuille (x, y, w, h dans l'écran) et sa vue (décalage et zoom dans la feuille).
+  const board = { open: false, dark: false, x: 0, y: 0, w: 0, h: 0, before: null, view: { x: 0, y: 0, k: 1 } };
+  let boardDrag = null;
 
   const wins = {};
   let order = ['video', 'page', 'notes']; // de l'arrière vers l'avant
@@ -425,9 +447,11 @@
     if (!press) ctx.stroke();
   }
 
+  // Posé sur une toile zoomée, un trait garde les proportions qu'il avait à l'écran (z = 1 / zoom).
+  const zOf = (s) => s.z || 1;
   function dashOf(s) {
-    if (s.dash === 'dash') return [Math.max(8, s.size * 3), Math.max(6, s.size * 2.2)];
-    if (s.dash === 'dot') return [0.01, Math.max(5, s.size * 2.2)];
+    if (s.dash === 'dash') return [Math.max(8 * zOf(s), s.size * 3), Math.max(6 * zOf(s), s.size * 2.2)];
+    if (s.dash === 'dot') return [0.01, Math.max(5 * zOf(s), s.size * 2.2)];
     return [];
   }
 
@@ -441,7 +465,50 @@
     ctx.stroke();
   }
 
+  // Sur la toile sombre, l'encre noire s'affiche en blanc, sauf si elle part d'une image.
+  const BLACK = '#0f0f0f';
+  function inkOf(s) {
+    if (!board.dark || !s.board || s.color !== BLACK) return s.color;
+    const p = s.raw ? toBoard(s.from || s) : s.from || s;
+    return strokes.some((i) => i.tool === 'image' && inBox(rectOf(i.from, i.to), p)) ? BLACK : '#fbfbfb';
+  }
+
+  // Coups de gomme « au passage » : percés dans l'élément seul, sur un calque à part.
+  const cutCv = document.createElement('canvas');
+  const cutCtx = cutCv.getContext('2d');
+  function drawCut(ctx, s) {
+    const c = ctx.canvas;
+    if (cutCv.width < c.width) cutCv.width = c.width;
+    if (cutCv.height < c.height) cutCv.height = c.height;
+    cutCtx.setTransform(1, 0, 0, 1, 0, 0);
+    cutCtx.clearRect(0, 0, c.width, c.height);
+    cutCtx.setTransform(ctx.getTransform());
+    if (s.tool === 'text') layoutOf(s);
+    drawStroke(cutCtx, { ...s, cuts: null });
+    cutCtx.save();
+    cutCtx.globalCompositeOperation = 'destination-out';
+    cutCtx.lineCap = cutCtx.lineJoin = 'round';
+    for (const k of s.cuts) {
+      cutCtx.lineWidth = k.r * 2;
+      cutCtx.beginPath();
+      k.pts.forEach((p, i) => (i ? cutCtx.lineTo(p.x, p.y) : cutCtx.moveTo(p.x, p.y)));
+      cutCtx.stroke();
+    }
+    cutCtx.restore();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(cutCv, 0, 0, c.width, c.height, 0, 0, c.width, c.height);
+    ctx.restore();
+  }
+
   function drawStroke(ctx, s) {
+    if (s.cuts) return drawCut(ctx, s);
+    if (s.tool === 'image') {
+      const r = rectOf(s.from, s.to);
+      return ctx.drawImage(s.img, r.x, r.y, r.w, r.h);
+    }
+    const ink = inkOf(s);
+    if (ink !== s.color) s = { ...s, color: ink };
     if (s.tool === 'text') return drawText(ctx, s);
     ctx.save();
     ctx.lineCap = ctx.lineJoin = 'round';
@@ -452,7 +519,7 @@
       const { from: a, to: b, heads = 'end' } = s;
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const len = dist(a, b);
-      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2), len * (heads === 'both' ? 0.4 : 0.6));
+      const head = heads === 'none' ? 0 : Math.min(Math.max(14 * zOf(s), s.size * 3.2), len * (heads === 'both' ? 0.4 : 0.6));
       const back = head * 0.7;
       const start = heads === 'both' ? { x: a.x + Math.cos(ang) * back, y: a.y + Math.sin(ang) * back } : a;
       ctx.setLineDash(dashOf(s));
@@ -462,7 +529,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
       if (heads !== 'none') {
-        ctx.lineWidth = Math.min(s.size, 4);
+        ctx.lineWidth = Math.min(s.size, 4 * zOf(s));
         arrowHead(ctx, b, ang, head);
         if (heads === 'both') arrowHead(ctx, a, ang + Math.PI, head);
       }
@@ -470,7 +537,7 @@
       const r = rectOf(s.from, s.to);
       ctx.beginPath();
       if (s.tool === 'ellipse') ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
-      else if (s.tool === 'rect' && s.round) roundRect(ctx, r.x, r.y, r.w, r.h, Math.max(8, Math.min(r.w, r.h) * 0.18));
+      else if (s.tool === 'rect' && s.round) roundRect(ctx, r.x, r.y, r.w, r.h, Math.max(8 * zOf(s), Math.min(r.w, r.h) * 0.18));
       else {
         polyOf(s.tool, r).forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
         ctx.closePath();
@@ -542,12 +609,14 @@
   }
 
   // -------------------------------------------------------------------------
-  // Sticky : un dessin accroché suit sa fenêtre et son défilement
+  // Sticky : un dessin accroché suit sa fenêtre et son défilement. Toile : il suit sa vue.
+  // offsetOf donne le passage à l'écran : point × k + (x, y).
   // -------------------------------------------------------------------------
   function offsetOf(s) {
-    if (!s.pin) return { x: 0, y: 0 };
+    if (s.board) return boardView();
+    if (!s.pin) return { x: 0, y: 0, k: 1 };
     const w = wins[s.pin.id];
-    return { x: w.x - s.pin.x, y: w.y - s.pin.y - (scrollOf(w) - s.pin.scroll) };
+    return { x: w.x - s.pin.x, y: w.y - s.pin.y - (scrollOf(w) - s.pin.scroll), k: 1 };
   }
   const clientOf = (w) => ({ x: w.x, y: w.y + 38, w: w.w, h: w.h - 38 });
   function pointsOf(s) {
@@ -572,7 +641,7 @@
     return null;
   }
   function pinNew(s) {
-    if (!state.sticky) return;
+    if (!state.sticky || s.board) return;
     const b = boundsOf(s);
     const w = windowAt({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
     if (!w) return;
@@ -611,17 +680,36 @@
     dirty = 0;
     bctx.clearRect(0, 0, W, H);
     for (const s of strokes) {
-      if (edit && edit.src === s) continue;
+      if (s.board || (edit && edit.src === s)) continue;
       if (s.pin) drawPinned(bctx, s);
       else drawStroke(bctx, s);
     }
+    renderBoard();
     renderLive();
   }
   function renderLive() {
     if (fade) return;
     lctx.clearRect(0, 0, W, H);
-    if (current) drawStroke(lctx, current);
+    if (current) {
+      // Le tracé reste de son côté : sur la feuille, ou en dessous d'elle.
+      lctx.save();
+      if (boardShown()) {
+        const a = current.board ? sheetBox() : board;
+        lctx.beginPath();
+        if (!current.board) lctx.rect(-50, -50, W + 100, H + 100);
+        lctx.rect(a.x, a.y, a.w, a.h);
+        lctx.clip('evenodd');
+      }
+      drawStroke(lctx, current);
+      lctx.restore();
+    }
     lctx.save();
+    if (boardShown() && [...selected].some((id) => strokes.some((s) => s.id === id && s.board))) {
+      const a = sheetBox();
+      lctx.beginPath();
+      lctx.rect(a.x, a.y, a.w, a.h);
+      lctx.clip();
+    }
     if (gesture && gesture.type === 'marquee') {
       const r = rectOf(gesture.start, gesture.end);
       lctx.fillStyle = 'rgba(37, 99, 235, 0.08)';
@@ -635,11 +723,11 @@
       if (!selected.has(s.id)) continue;
       const b = boundsOf(s);
       const o = offsetOf(s);
-      const m = s.tool === 'text' ? 0 : s.size / 2 + 4;
+      const m = s.tool === 'text' || s.tool === 'image' ? 0 : (s.size * o.k) / 2 + 4;
       for (const [c, w] of [['rgba(255, 255, 255, 0.85)', 3], ['#2563eb', 1.5]]) {
         lctx.strokeStyle = c;
         lctx.lineWidth = w;
-        lctx.strokeRect(b.x + o.x - m, b.y + o.y - m, b.w + m * 2, b.h + m * 2);
+        lctx.strokeRect(b.x * o.k + o.x - m, b.y * o.k + o.y - m, b.w * o.k + m * 2, b.h * o.k + m * 2);
       }
     }
     lctx.restore();
@@ -659,15 +747,23 @@
     invalidate();
     updateBar();
   }
+  // Annuler un geste fait sur la toile la rouvre si elle est masquée.
+  function travel(next) {
+    const on = (l) => l.filter((s) => s.board);
+    const a = on(strokes);
+    const b = on(next);
+    if (!board.open && (a.length !== b.length || a.some((s, i) => s !== b[i]))) toggleBoard();
+    setStrokes(next);
+  }
   function undo() {
     if (!undoStack.length) return;
     redoStack.push(strokes);
-    setStrokes(undoStack.pop());
+    travel(undoStack.pop());
   }
   function redo() {
     if (!redoStack.length) return;
     undoStack.push(strokes);
-    setStrokes(redoStack.pop());
+    travel(redoStack.pop());
   }
   let fade = 0;
   function endFade() {
@@ -677,18 +773,25 @@
     live.classList.remove('is-fading');
     invalidate();
   }
-  function clearAll() {
-    if (!strokes.length) return;
+  // Une toile masquée garde son contenu.
+  const clearable = (s) => !s.board || board.open;
+  function clearAll(gone = clearable) {
+    if (!strokes.some(gone)) return;
     endFade();
     if (!skip && !reduced.matches) {
       // Les traits s'effacent en fondu sur le calque du dessus.
       lctx.clearRect(0, 0, W, H);
       lctx.drawImage(base, 0, 0, W, H);
+      if (boardShown()) {
+        const a = sheetBox();
+        lctx.clearRect(board.x, board.y, board.w, board.h);
+        if (bcv.width) lctx.drawImage(bcv, a.x, a.y, a.w, a.h);
+      }
       live.classList.add('is-fading');
       fade = setTimeout(endFade, 260);
     }
     snapshot();
-    setStrokes([]);
+    setStrokes(strokes.filter((s) => !gone(s)));
   }
   function deleteSelection() {
     if (!selected.size) return;
@@ -723,8 +826,24 @@
 
   const toolBtns = {};
   for (const t of TOOLS) {
-    const b = button(`fbd-tbtn${t.id === 'select' ? ' fbd-wide' : ''}`, ICONS[t.id], `${t.label} (${t.key})`, () => setTool(t.id));
+    const b = button(`fbd-tbtn${t.id === 'select' ? ' fbd-wide' : ''}`, ICONS[t.id], `${t.label} (${t.key})`, () => {
+      const again = state.tool === t.id;
+      setTool(t.id);
+      if (t.id === 'eraser' && (again || who === 'user')) togglePop(eraserPop);
+    });
     toolBtns[t.id] = b;
+    if (t.id === 'eraser') {
+      const pick = document.createElement('div');
+      pick.className = 'fbd-pick';
+      group('tools').append(pick);
+      pick.append(b);
+      b.insertAdjacentHTML('beforeend', '<span class="fbd-mark"></span>');
+      pick.insertAdjacentHTML(
+        'beforeend',
+        `<div class="fbd-pop fbd-epop" hidden><div class="fbd-sp-title">Gomme</div>${seg('eraser')}<div class="fbd-note"><kbd>E</kbd> encore une fois&nbsp;: changer de mode.</div></div>`
+      );
+      continue;
+    }
     group('tools').append(b);
     if (t.id === 'pen') {
       const pick = document.createElement('div');
@@ -747,6 +866,8 @@
   }
   const shapeBtn = $('.fbd-sbtn');
   const shapePop = $('.fbd-spop');
+  const eraserPop = $('.fbd-epop');
+  const pops = [shapePop, colorPop, eraserPop];
   for (const k of SHAPES) {
     const b = button('fbd-tbtn', ICONS[k.id], `${k.label}${k.key ? ` (${k.key})` : ''}`, () => setShape({ kind: k.id }));
     b.dataset.kind = k.id;
@@ -757,10 +878,11 @@
     fill: [['none', 'Aucun'], ['soft', 'Léger'], ['solid', 'Plein']],
     round: [[false, 'Droits'], [true, 'Arrondis']],
     size: [2, 3, 6, 9, 12, 18].map((n) => [n, `${n}`]),
+    eraser: [['object', 'Forme entière'], ['partial', 'Au passage']],
   };
   for (const id of Object.keys(SEGS)) {
     for (const [v, label] of SEGS[id]) {
-      const b = button('fbd-segb', label, id === 'size' ? `Épaisseur ${label} px` : label, () => (id === 'size' ? setState({ size: v }) : setShape({ [id]: v })));
+      const b = button('fbd-segb', label, id === 'size' ? `Épaisseur ${label} px` : label, () => (id === 'size' || id === 'eraser' ? setState({ [id]: v }) : setShape({ [id]: v })));
       b.fbdVal = v;
       $(`[data-seg="${id}"]`).append(b);
     }
@@ -805,6 +927,7 @@
   }
   act(paletteBtn, () => togglePop(colorPop));
   act(stickyBtn, toggleSticky);
+  act(boardBtn, toggleBoard);
   act($('.fbd-x'), exitDraw);
 
   // Barre Texte : taille, style, fond.
@@ -862,8 +985,12 @@
     stickyBtn.setAttribute('aria-checked', String(st.sticky));
     undoBtn.disabled = !undoStack.length;
     redoBtn.disabled = !redoStack.length;
-    trashBtn.disabled = !strokes.length;
+    trashBtn.disabled = !strokes.some(clearable);
+    boardBtn.classList.toggle('is-stuck', board.open);
+    boardBtn.setAttribute('aria-pressed', String(board.open));
+    updateBoard();
     if (!shapePop.hidden) renderShapePop();
+    for (const b of $('[data-seg="eraser"]').children) mark(b, b.fbdVal === st.eraser);
     tsize.textContent = st.text.size;
     for (const b of $$('[data-ts]')) mark(b, st.text[b.dataset.ts]);
     for (const b of $$('[data-tb]')) mark(b, st.text.bg === b.dataset.tb);
@@ -883,16 +1010,19 @@
     }
     if (selected.size && ('color' in patch || 'size' in patch)) {
       snapshot();
-      setStrokes(strokes.map((s) => (!selected.has(s.id) ? s : { ...s, ...('color' in patch ? { color: patch.color } : s.tool !== 'text' && { size: patch.size }) })));
+      setStrokes(strokes.map((s) => (!selected.has(s.id) ? s : { ...s, ...('color' in patch ? { color: patch.color } : s.tool !== 'text' && s.tool !== 'image' && { size: patch.size / offsetOf(s).k, z: 1 / offsetOf(s).k }) })));
     }
     updateBar();
   }
+  let lastTool = 'pen'; // celui que la souris rend
   function setTool(id) {
     if (state.tool === id) return;
     commitText();
+    if (id !== 'mouse') lastTool = id;
     if (id !== 'select') selected.clear();
     state.tool = id;
     if (!isShapeTool(id)) closePops();
+    else if (!eraserPop.hidden) closePops();
     updateBar();
     invalidate();
     if (id === 'mouse') hint(narrow ? 'Mode souris&nbsp;: déplace et fais défiler' : 'Mode souris&nbsp;: déplace et fais défiler les fenêtres · choisis un outil pour reprendre le dessin', 3600);
@@ -920,7 +1050,7 @@
     const k = shapeOf(st.kind);
     for (const b of $('.fbd-kinds').children) mark(b, b.dataset.kind === st.kind);
     for (const id of Object.keys(SEGS)) {
-      const v = id === 'size' ? state.size : st[id];
+      const v = id === 'size' || id === 'eraser' ? state[id] : st[id];
       for (const b of $(`[data-seg="${id}"]`).children) mark(b, b.fbdVal === v);
     }
     $('[data-row="fill"]').classList.toggle('is-off', k.tool === 'arrow');
@@ -960,8 +1090,8 @@
     updateBar();
   }
   function closePops() {
-    if (shapePop.hidden && colorPop.hidden) return false;
-    for (const pop of [shapePop, colorPop]) {
+    if (pops.every((pop) => pop.hidden)) return false;
+    for (const pop of pops) {
       if (pop.hidden) continue;
       pop.hidden = true; // l'état change tout de suite, seule l'image s'attarde
       if (skip || reduced.matches) continue;
@@ -998,9 +1128,11 @@
   function enterDraw() {
     state.mode = 'draw';
     if (state.tool === 'mouse') state.tool = 'pen';
+    if (board.open) showBoard();
+    invalidate();
     updateBar();
     if (who === 'user') {
-      hint(armed && !hasFine ? 'Dessine avec le doigt' : `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>M</kbd> souris · <kbd>S</kbd> sticky`, 3600);
+      hint(armed && !hasFine ? 'Dessine avec le doigt' : `<kbd>Échap</kbd> quitter · <kbd>${MOD}Z</kbd> annuler · <kbd>M</kbd> souris · <kbd>S</kbd> sticky · <kbd>B</kbd> toile`, 3600);
     }
     updateControls();
   }
@@ -1008,16 +1140,14 @@
     commitText();
     closePops();
     selected.clear();
+    hideBoard();
     state.mode = 'off';
     hintEl.classList.remove('is-show');
     toastEl.classList.remove('is-show');
-    // Comme dans l'app : les dessins accrochés restent, les autres s'en vont.
-    if (strokes.some((s) => !s.pin)) {
-      const keep = strokes.filter((s) => s.pin);
-      clearAll();
-      undoStack = [];
-      setStrokes(keep);
-    }
+    // Comme dans l'app : les dessins accrochés restent, la toile garde les siens, les autres s'en vont.
+    clearAll((s) => !s.pin && !s.board);
+    undoStack = [];
+    redoStack = [];
     updateBar();
     updateControls();
   }
@@ -1033,12 +1163,35 @@
     const t = l ? clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l, 0, 1) : 0;
     return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
   }
+  function pathDist(p, pts) {
+    let d = dist(p, pts[0]);
+    for (let i = 1; i < pts.length; i++) d = Math.min(d, segDist(p, pts[i - 1], pts[i]));
+    return d;
+  }
+  // Applique fn à tous les points d'un élément, et k à ses tailles.
+  function mapStroke(s, fn, k = 1) {
+    const mv = (q) => ({ ...q, ...fn(q) });
+    const cuts = s.cuts && s.cuts.map((c) => ({ r: c.r * k, pts: c.pts.map(mv) }));
+    const out = { ...s, size: s.size * k, ...(cuts && { cuts }) };
+    if (s.tool === 'text') return Object.assign(out, fn(s), { layout: k === 1 ? s.layout : null });
+    if (s.points) out.points = s.points.map(mv);
+    return Object.assign(out, { from: mv(s.from), to: mv(s.to) });
+  }
+  // Un élément n'est atteint que de son côté : sur la feuille, ou hors d'elle.
+  function reachable(s, p) {
+    if (!boardShown()) return !s.board;
+    return s.board ? inBox(sheetBox(), p) : !inBox(board, p);
+  }
   function hits(s, p, r) {
+    if (!reachable(s, p)) return false;
     // Caché par une autre fenêtre : on ne peut pas l'attraper.
     if (s.pin && (wins[s.pin.id].min || (inBox(wins[s.pin.id], p) && windowAt(p) !== wins[s.pin.id]))) return false;
     const o = offsetOf(s);
-    const q = { x: p.x - o.x, y: p.y - o.y };
+    const q = { x: (p.x - o.x) / o.k, y: (p.y - o.y) / o.k };
+    r /= o.k;
+    if (s.cuts && s.cuts.some((c) => pathDist(q, c.pts) < c.r)) return false;
     if (s.tool === 'text') return inBox(textBox(s), q, r / 2);
+    if (s.tool === 'image') return inBox(rectOf(s.from, s.to), q);
     const pts = pointsOf(s);
     if (s.fill && inBox(boundsOf(s), q)) return true;
     const reach = r + s.size / 2;
@@ -1048,8 +1201,35 @@
     return false;
   }
   const itemAt = (p, r = 6) => strokes.slice().reverse().find((s) => hits(s, p, r));
+  // Au passage : le chemin de la gomme s'ajoute aux coups de chaque élément touché.
+  function erasePart(p) {
+    const a = erasing.last || p;
+    erasing.last = p;
+    const R = eraserRadius();
+    const mid = { x: (a.x + p.x) / 2, y: (a.y + p.y) / 2 };
+    let touched = false;
+    const next = strokes.map((s) => {
+      if (s.tool === 'image' || ![a, mid, p].some((q) => hits(s, q, R))) return s;
+      touched = true;
+      const o = offsetOf(s);
+      const at = (q) => ({ x: (q.x - o.x) / o.k, y: (q.y - o.y) / o.k });
+      const from = at(a);
+      const cuts = (s.cuts || []).slice();
+      const c = cuts[cuts.length - 1];
+      const end = c && c.pts[c.pts.length - 1];
+      if (end && erasing.ids.has(s.id) && dist(end, from) < 0.01) cuts[cuts.length - 1] = { r: c.r, pts: [...c.pts, at(p)] };
+      else cuts.push({ r: R / o.k, pts: [from, at(p)] });
+      erasing.ids.add(s.id);
+      return { ...s, cuts };
+    });
+    if (!touched) return;
+    if (!erasing.done) snapshot();
+    erasing.done = true;
+    setStrokes(next);
+  }
   function eraseAt(p) {
-    const left = strokes.filter((s) => !hits(s, p, eraserRadius()));
+    if (state.eraser === 'partial') return erasePart(p);
+    const left = strokes.filter((s) => s.tool === 'image' || !hits(s, p, eraserRadius()));
     if (left.length === strokes.length) return;
     if (!erasing.done) snapshot();
     erasing.done = true;
@@ -1076,7 +1256,7 @@
       if (state.tool === 'text') return void (gesture = { type: 'none' });
     }
     if (state.tool === 'eraser') {
-      erasing = {};
+      erasing = { ids: new Set() };
       return eraseAt(p);
     }
     if (state.tool === 'text') return void (gesture = { type: 'text', start: p });
@@ -1084,10 +1264,10 @@
       const it = itemAt(p);
       if (it && !selected.has(it.id)) selected = new Set([it.id]);
       if (!it) selected.clear();
-      gesture = it ? { type: 'move', start: p, from: strokes } : { type: 'marquee', start: p, end: p };
+      gesture = it ? { type: 'move', start: p, from: strokes } : { type: 'marquee', start: p, end: p, board: onBoard(p) };
       return renderLive();
     }
-    current = { id: ++lastId, tool: state.tool, color: state.color, size: state.size, ...(isShapeTool(state.tool) && shapeProps()), points: [p], from: p, to: p };
+    current = { id: ++lastId, tool: state.tool, color: state.color, size: state.size, ...(isShapeTool(state.tool) && shapeProps()), points: [p], from: p, to: p, ...(onBoard(p) && { board: true, raw: true }) };
     renderLive();
   }
   function inputMove(p, shift) {
@@ -1100,8 +1280,11 @@
         if (!gesture.moved && Math.hypot(dx, dy) < 3) return;
         if (!gesture.moved) snapshot();
         gesture.moved = true;
-        const mv = (q) => ({ ...q, x: q.x + dx, y: q.y + dy });
-        setStrokes(gesture.from.map((s) => (!selected.has(s.id) ? s : s.tool === 'text' ? { ...s, x: s.x + dx, y: s.y + dy } : { ...s, points: s.points.map(mv), from: mv(s.from), to: mv(s.to) })));
+        setStrokes(gesture.from.map((s) => {
+          if (!selected.has(s.id)) return s;
+          const { k } = offsetOf(s);
+          return mapStroke(s, (q) => ({ x: q.x + dx / k, y: q.y + dy / k }));
+        }));
         return;
       }
       return renderLive();
@@ -1123,17 +1306,21 @@
       if (g.type === 'marquee') {
         const r = rectOf(g.start, g.end);
         for (const s of strokes) {
+          if (!!s.board !== g.board) continue;
           const b = boundsOf(s);
           const o = offsetOf(s);
-          if (b.x + o.x < r.x + r.w && b.x + o.x + b.w > r.x && b.y + o.y < r.y + r.h && b.y + o.y + b.h > r.y && r.w + r.h > 6) selected.add(s.id);
+          const x = b.x * o.k + o.x;
+          const y = b.y * o.k + o.y;
+          if (x < r.x + r.w && x + b.w * o.k > r.x && y < r.y + r.h && y + b.h * o.k > r.y && r.w + r.h > 6) selected.add(s.id);
         }
       }
       return renderLive();
     }
     if (!current) return;
-    const s = current;
+    let s = current;
     current = null;
     if (s.tool !== 'pen' && dist(s.from, s.to) < 3) return renderLive();
+    s = settle(s);
     pinNew(s);
     snapshot();
     setStrokes([...strokes, s]);
@@ -1144,11 +1331,11 @@
     const old = !ch && strokes.slice().reverse().find((s) => s.tool === 'text' && hits(s, p, 0));
     if (old) {
       const o = offsetOf(old);
-      edit = { src: old, s: { ...old, x: old.x + o.x, y: old.y + o.y, layout: null } };
-      const { size, bold, italic, underline, bg } = old;
-      Object.assign(state.text, { size, bold, italic, underline, bg });
+      edit = { src: old, k: o.k, s: { ...old, x: old.x * o.k + o.x, y: old.y * o.k + o.y, size: Math.round(old.size * o.k), raw: !!old.board, layout: null } };
+      const { bold, italic, underline, bg } = old;
+      Object.assign(state.text, { size: edit.s.size, bold, italic, underline, bg });
       state.color = old.color;
-    } else edit = { s: { id: ++lastId, tool: 'text', color: state.color, text: ch, x: p.x, y: p.y - Math.round(state.text.size * 0.625), ...state.text } };
+    } else edit = { s: { id: ++lastId, tool: 'text', color: state.color, text: ch, x: p.x, y: p.y - Math.round(state.text.size * 0.625), ...state.text, ...(onBoard(p) && { board: true, raw: true }) } };
     area.value = edit.s.text;
     editEl.hidden = false;
     placeEditor();
@@ -1168,17 +1355,21 @@
     const w = Math.max(L.w, empty ? layoutText({ ...s, text: area.placeholder }).w : 2) + 3;
     editEl.style.cssText = `width:${w + pad * 2}px;height:${L.h + pad * 2}px;transform:translate(${s.x - pad}px,${s.y - pad}px);border-radius:${Math.max(4, pad * 0.8)}px`;
     editEl.dataset.bg = s.bg;
-    area.style.cssText = `padding:${pad}px;font:${fontOf(s)};line-height:${L.lh}px;text-decoration:${s.underline ? 'underline' : 'none'};color:${s.bg === 'fill' ? contrastOf(s.color) : s.color}`;
+    area.style.cssText = `padding:${pad}px;font:${fontOf(s)};line-height:${L.lh}px;text-decoration:${s.underline ? 'underline' : 'none'};color:${s.bg === 'fill' ? contrastOf(inkOf(s)) : inkOf(s)}`;
+    editEl.style.setProperty('--fbd-c', inkOf(s));
+    editEl.style.setProperty('--fbd-csoft', soft(inkOf(s)));
     caret.style.cssText = `height:${Math.round(s.size * 1.15)}px;transform:translate(${pad + L.widths[L.lines.length - 1] + 1}px,${pad + (L.lines.length - 1) * L.lh + Math.round(s.size * 0.05)}px)`;
   }
   function commitText() {
     if (!edit) return;
-    const { s, src } = edit;
+    const { src } = edit;
+    const same = src && src.text === edit.s.text && src.color === edit.s.color && Math.round(src.size * (edit.k || 1)) === edit.s.size && ['bold', 'italic', 'underline', 'bg'].every((k) => src[k] === edit.s[k]);
+    const s = settle(edit.s);
     edit = null;
     editEl.hidden = true;
     s.layout = null;
     if (!src && !s.text.trim()) return invalidate();
-    if (src && src.text === s.text && src.color === s.color && src.size === s.size) return invalidate();
+    if (same) return invalidate();
     snapshot();
     delete s.pin;
     const rest = strokes.filter((x) => x !== src);
@@ -1193,6 +1384,266 @@
     touchUser();
   });
   area.addEventListener('blur', () => who === 'user' && setTimeout(() => document.activeElement !== area && document.hasFocus() && commitText(), 0));
+
+  // -------------------------------------------------------------------------
+  // Toile : une feuille posée sur l'écran (src/overlay/board.js)
+  // -------------------------------------------------------------------------
+  const headH = 36;
+  const boardShown = () => board.open && state.mode === 'draw';
+  const sheetBox = () => ({ x: board.x, y: board.y + headH, w: board.w, h: board.h - headH });
+  const onBoard = (p) => boardShown() && inBox(sheetBox(), p);
+  function boardView() {
+    const { x, y, k } = board.view;
+    return { x: board.x + x, y: board.y + headH + y, k };
+  }
+  function toBoard(p) {
+    const v = boardView();
+    return { x: (p.x - v.x) / v.k, y: (p.y - v.y) / v.k };
+  }
+  // Un élément de la toile se range dans les coordonnées de la feuille, à la fin du geste.
+  function settle(s) {
+    if (!s.raw) return s;
+    const { k } = board.view;
+    const out = mapStroke(s, toBoard, 1 / k);
+    delete out.raw;
+    if (s.tool === 'text') out.layout = null;
+    else out.z = 1 / k;
+    return out;
+  }
+
+  function boardHome() {
+    if (narrow) return { x: 8, y: menuH() + 8, w: W - 16, h: H - menuH() - 8 - 68 };
+    const y = H * 0.085;
+    return { x: W * 0.13, y, w: W * 0.74, h: H - (W < 1080 ? 62 : 72) - 46 - 16 - y };
+  }
+  const pick4 = ({ x, y, w, h }) => ({ x, y, w, h });
+  function placeBoard(rect) {
+    Object.assign(board, rect);
+    const a = sheetBox();
+    boardEl.style.width = `${board.w}px`;
+    boardEl.style.height = `${board.h}px`;
+    boardEl.style.left = `${board.x}px`;
+    boardEl.style.top = `${board.y}px`;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.round(a.w * dpr);
+    const ch = Math.round(a.h * dpr);
+    if (bcv.width !== cw) bcv.width = cw;
+    if (bcv.height !== ch) bcv.height = ch;
+    invalidate();
+  }
+  function renderBoard() {
+    if (!boardShown()) return;
+    const a = sheetBox();
+    const { x, y, k } = board.view;
+    const dpr = bcv.width / a.w;
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.clearRect(0, 0, bcv.width, bcv.height);
+    gctx.setTransform(k * dpr, 0, 0, k * dpr, x * dpr, y * dpr);
+    for (const s of strokes) if (s.board && !(edit && edit.src === s)) drawStroke(gctx, s);
+    // Le pointillé suit la vue ; il saute un cran quand il serait trop serré.
+    let step = 22 * k;
+    while (step < 14) step *= 2;
+    while (step > 44) step /= 2;
+    sheet.style.backgroundSize = `${step}px ${step}px`;
+    sheet.style.backgroundPosition = `${x}px ${y}px`;
+  }
+  function updateBoard() {
+    boardEl.classList.toggle('is-dark', board.dark);
+    boardEl.classList.toggle('is-empty', !strokes.some((s) => s.board));
+    const icon = board.dark ? 'sun' : 'moon';
+    if (darkBtn.fbdIcon !== icon) {
+      darkBtn.fbdIcon = icon;
+      darkBtn.innerHTML = ICONS[icon];
+      const title = board.dark ? 'Toile claire' : 'Toile sombre';
+      darkBtn.title = title;
+      darkBtn.setAttribute('aria-label', title);
+    }
+    const pct = `${Math.round(board.view.k * 100)}%`;
+    if (zoomBtn.textContent !== pct) zoomBtn.textContent = pct;
+  }
+  function showBoard() {
+    clearTimeout(boardEl.fbdT);
+    boardEl.hidden = false;
+    boardEl.classList.remove('is-out');
+  }
+  function hideBoard() {
+    if (boardEl.hidden) return;
+    clearTimeout(boardEl.fbdT);
+    if (skip || reduced.matches) return void (boardEl.hidden = true);
+    boardEl.classList.add('is-out');
+    boardEl.fbdT = setTimeout(() => (boardEl.hidden = true), 170);
+  }
+  function toggleBoard() {
+    commitText();
+    selected.clear();
+    board.open = !board.open;
+    if (board.open) {
+      if (state.mode !== 'draw') enterDraw();
+      showBoard();
+      toast(narrow ? 'Toile ouverte' : 'Molette&nbsp;: défiler · pincer&nbsp;: zoomer · <kbd>B</kbd> masquer', 3200);
+    } else hideBoard();
+    invalidate();
+    updateBar();
+  }
+  function toggleDark() {
+    board.dark = !board.dark;
+    if (edit) placeEditor();
+    updateBoard();
+    invalidate();
+  }
+  function moveView(v) {
+    board.view = v;
+    updateBoard();
+    invalidate();
+  }
+  const pan = (dx, dy) => moveView({ ...board.view, x: board.view.x + dx, y: board.view.y + dy });
+  // Le point visé (dans l'écran) ne bouge pas ; sans point, c'est le centre de la feuille.
+  function zoomTo(k, p) {
+    commitText();
+    const a = sheetBox();
+    const c = p ? { x: p.x - a.x, y: p.y - a.y } : { x: a.w / 2, y: a.h / 2 };
+    const v = board.view;
+    k = clamp(k, 0.1, 8);
+    moveView({ x: c.x - ((c.x - v.x) * k) / v.k, y: c.y - ((c.y - v.y) * k) / v.k, k });
+  }
+  function centerView() {
+    const a = sheetBox();
+    const bs = strokes.filter((s) => s.board).map(boundsOf);
+    if (!bs.length) return { x: 0, y: 0, k: 1 };
+    const x = Math.min(...bs.map((b) => b.x));
+    const y = Math.min(...bs.map((b) => b.y));
+    const w = Math.max(...bs.map((b) => b.x + b.w)) - x;
+    const h = Math.max(...bs.map((b) => b.y + b.h)) - y;
+    const k = clamp(Math.min(1, (a.w - 60) / (w || 1), (a.h - 60) / (h || 1)), 0.1, 1);
+    return { x: a.w / 2 - (x + w / 2) * k, y: a.h / 2 - (y + h / 2) * k, k };
+  }
+
+  // Une image se pose au centre de la feuille, ou là où on la lâche.
+  function addImage(img, p) {
+    if (!board.open) toggleBoard();
+    const a = sheetBox();
+    const at = toBoard(p && inBox(a, p) ? p : { x: a.x + a.w / 2, y: a.y + a.h / 2 });
+    const { k } = board.view;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const f = Math.min(1, (a.w * 0.7) / k / iw, (a.h * 0.7) / k / ih);
+    const s = { id: ++lastId, tool: 'image', board: true, img, size: 0, color: BLACK, from: { x: at.x - (iw * f) / 2, y: at.y - (ih * f) / 2 }, to: { x: at.x + (iw * f) / 2, y: at.y + (ih * f) / 2 } };
+    snapshot();
+    setStrokes([...strokes, s]);
+    return s;
+  }
+  function addFiles(files, p) {
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue;
+      const img = new Image();
+      img.onload = () => {
+        // La photo est copiée à une taille raisonnable, puis le fichier est rendu.
+        const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight, 1));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k));
+        c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        if (who === 'user') addImage(c, p);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(img.src);
+        toast('Image illisible', 1800);
+      };
+      img.src = URL.createObjectURL(f);
+    }
+  }
+  fileEl.addEventListener('change', () => {
+    addFiles([...fileEl.files]);
+    fileEl.value = '';
+  });
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  screen.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    boardEl.classList.toggle('is-drop', onBoard(point(e)));
+  });
+  screen.addEventListener('dragleave', () => boardEl.classList.remove('is-drop'));
+  screen.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    boardEl.classList.remove('is-drop');
+    if (who !== 'user') takeover({});
+    if (state.mode === 'off') enterDraw();
+    addFiles([...e.dataTransfer.files], point(e));
+  });
+  document.addEventListener('paste', (e) => {
+    if (who !== 'user' || state.mode !== 'draw' || !hot() || e.target === area || !e.clipboardData) return;
+    const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    e.preventDefault();
+    touchUser();
+    addFiles(files, pointer);
+  });
+
+  // Barre de titre de la feuille.
+  const zoomBtn = button('fbd-bzoom notranslate', '100%', 'Revenir à 100 %', () => zoomTo(1));
+  const imageBtn = button('fbd-tbtn', ICONS.image, 'Ajouter une image', () => fileEl.click());
+  const darkBtn = button('fbd-tbtn', '', 'Toile sombre', toggleDark);
+  $('.fbd-btools').append(
+    button('fbd-tbtn', ICONS.minus, 'Dézoomer', () => zoomTo(board.view.k / 1.25)),
+    zoomBtn,
+    button('fbd-tbtn', ICONS.plus, 'Zoomer', () => zoomTo(board.view.k * 1.25)),
+    imageBtn,
+    button('fbd-tbtn', ICONS.center, 'Recentrer la vue sur le contenu', () => moveView(centerView())),
+    darkBtn,
+    button('fbd-tbtn', ICONS.x, 'Masquer la toile (B)', toggleBoard)
+  );
+
+  // Déplacer par la barre de titre, redimensionner par les bords : le contenu ne glisse pas.
+  function boardDown(e, p) {
+    const edge = e.target.dataset.e || '';
+    commitText();
+    closePops();
+    boardDrag = { id: e.pointerId, p, edge, rect: pick4(board), view: board.view };
+    screen.setPointerCapture(e.pointerId);
+  }
+  function dragBoard(p) {
+    const { edge, rect: a, view } = boardDrag;
+    const dx = p.x - boardDrag.p.x;
+    const dy = p.y - boardDrag.p.y;
+    const top = menuH();
+    const r = { ...a };
+    if (!edge) {
+      r.x = clamp(a.x + dx, 0, W - a.w);
+      r.y = clamp(a.y + dy, top, H - a.h);
+    } else {
+      const mw = Math.min(290, a.w);
+      const mh = Math.min(160, a.h);
+      if (edge.includes('e')) r.w = clamp(a.w + dx, mw, W - a.x);
+      if (edge.includes('s')) r.h = clamp(a.h + dy, mh, H - a.y);
+      if (edge.includes('w')) r.w = a.x + a.w - (r.x = clamp(a.x + dx, 0, a.x + a.w - mw));
+      if (edge.includes('n')) r.h = a.y + a.h - (r.y = clamp(a.y + dy, top, a.y + a.h - mh));
+      board.view = { ...view, x: view.x + a.x - r.x, y: view.y + a.y - r.y };
+    }
+    board.before = null;
+    placeBoard(r);
+  }
+  boardHead.addEventListener('dblclick', (e) => {
+    if (who !== 'user' || e.target.closest('button')) return;
+    const full = { x: 0, y: menuH(), w: W, h: H - menuH() };
+    const was = board.before;
+    board.before = was ? null : pick4(board);
+    placeBoard(was || full);
+  });
+
+  // Le schéma de la page, en image : c'est lui que la démo colle sur la toile.
+  const schema = document.createElement('canvas');
+  schema.width = 1280;
+  schema.height = 688;
+  {
+    const img = new Image();
+    img.onload = () => {
+      schema.getContext('2d').drawImage(img, 0, 0, 1280, 688);
+      invalidate();
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(DIAGRAM.trim().replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="688" '))}`;
+  }
 
   // -------------------------------------------------------------------------
   // Fenêtres
@@ -1298,6 +1749,7 @@
     void mainBtn.offsetWidth;
     mainBtn.classList.add('is-nudge');
   }
+  const UI = '.fbd-card, .fbd-pop, .fbd-pill, .fbd-edit, .fbd-btools';
   let press = null; // geste de dessin en cours
   let smooth = null; // lissage de la position et de la pression
   function penWidth(e, first) {
@@ -1310,14 +1762,21 @@
   screen.addEventListener('pointerdown', (e) => {
     lastType = e.pointerType;
     const t = e.target;
-    if (t.closest('.fbd-card, .fbd-pop, .fbd-pill, .fbd-edit') || blockedTouch() || e.button > 0) return;
-    if (press || winDrag) return;
+    if (t.closest(UI) || blockedTouch() || e.button > 0) return;
+    if (press !== null || winDrag || boardDrag) return;
     const p = point(e);
     pointer = p;
     if (who !== 'user') takeover({ from: 'press' });
     touchUser();
     e.preventDefault();
     screen.focus({ preventScroll: true });
+    if (boardShown() && t.closest('.fbd-bhead, .fbd-bedge')) return boardDown(e, p);
+    if (onBoard(p) && state.tool === 'mouse') {
+      // Comme dans l'app : toucher la feuille reprend le dessin. Au doigt, la souris la fait défiler.
+      if (e.pointerType !== 'touch') return setTool(lastTool);
+      boardDrag = { id: e.pointerId, pan: p };
+      return screen.setPointerCapture(e.pointerId);
+    }
     if (state.mode === 'draw' && state.tool !== 'mouse') {
       screen.setPointerCapture(e.pointerId);
       press = e.pointerId;
@@ -1351,6 +1810,12 @@
       touchUser();
       return dragWin(winDrag.w, pointer.x - winDrag.dx, pointer.y - winDrag.dy);
     }
+    if (boardDrag && e.pointerId === boardDrag.id) {
+      touchUser();
+      if (!boardDrag.pan) return dragBoard(pointer);
+      pan(pointer.x - boardDrag.pan.x, pointer.y - boardDrag.pan.y);
+      return void (boardDrag.pan = pointer);
+    }
     if (press !== e.pointerId) return;
     touchUser();
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -1370,6 +1835,7 @@
       winDrag.w.el.classList.remove('is-drag');
       winDrag = null;
     }
+    if (boardDrag && e.pointerId === boardDrag.id) boardDrag = null;
     if (press !== e.pointerId) return;
     press = null;
     const p = point(e);
@@ -1381,18 +1847,40 @@
   screen.addEventListener('pointercancel', endPointer);
   screen.addEventListener('pointerleave', () => ringEl.classList.remove('is-show'));
   screen.addEventListener('click', (e) => {
-    if (e.target.closest('.fbd-card, .fbd-pop, .fbd-pill, .fbd-edit')) return;
+    if (e.target.closest(UI)) return;
     if (blockedTouch()) return nudge();
-    if (who === 'user' && (state.mode === 'off' || state.tool === 'mouse')) {
+    if (who === 'user' && (state.mode === 'off' || state.tool === 'mouse') && !(boardShown() && inBox(board, point(e)))) {
       // La capture du pointeur fait partir le clic de l'écran : on retrouve la vraie cible.
       const t = document.elementFromPoint(e.clientX, e.clientY);
       if (t && screen.contains(t)) clickDesk(t);
     }
   });
+  // Molette sur la toile : elle défile ; pincement ou ⌘ : elle zoome.
+  screen.addEventListener('wheel', (e) => {
+    if (who !== 'user' || !hot() || !onBoard(point(e)) || e.target.closest('.fbd-card, .fbd-pop')) return;
+    e.preventDefault();
+    if (press !== null) return;
+    touchUser();
+    const u = e.deltaMode === 1 ? 16 : 1;
+    if (e.ctrlKey || e.metaKey) return zoomTo(board.view.k * Math.exp(-clamp(e.deltaY * u, -60, 60) * 0.01), point(e));
+    commitText();
+    if (e.shiftKey && !e.deltaX) pan(-e.deltaY * u, 0);
+    else pan(-e.deltaX * u, -e.deltaY * u);
+  }, { passive: false });
+  // Safari annonce le pincement autrement.
+  let pinch = 1;
+  const onPinch = (e) => {
+    if (who !== 'user' || !hot() || !onBoard(point(e))) return;
+    e.preventDefault();
+    if (e.type === 'gesturestart') pinch = board.view.k;
+    else zoomTo(pinch * e.scale, point(e));
+  };
+  screen.addEventListener('gesturestart', onPinch);
+  screen.addEventListener('gesturechange', onPinch);
   // Molette avec Sticky : la fenêtre sous le pointeur défile, l'outil ne change pas (comme l'app).
   let scrollTold = false;
   screen.addEventListener('wheel', (e) => {
-    if (who !== 'user' || state.mode !== 'draw' || !state.sticky || state.tool === 'mouse' || edit || !hot()) return;
+    if (who !== 'user' || state.mode !== 'draw' || !state.sticky || state.tool === 'mouse' || edit || !hot() || e.defaultPrevented) return;
     const inside = (n) => {
       const r = n.getBoundingClientRect();
       return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -1408,7 +1896,7 @@
     toast('Fais défiler : les dessins restent sur la page', 2600);
   }, { passive: false });
   // Un appui sur la barre ne retire pas le focus du texte en cours de frappe.
-  for (const el of [bar, textbar]) {
+  for (const el of [bar, textbar, $('.fbd-btools')]) {
     el.addEventListener('mousedown', (e) => {
       e.preventDefault();
       if (who === 'user' && !edit) screen.focus({ preventScroll: true });
@@ -1424,7 +1912,7 @@
     const d = eraser ? eraserRadius() * 2 : Math.max(state.size, 6);
     const ring = who === 'user' && state.mode === 'draw' && (state.tool === 'pen' || eraser || isShapeTool(state.tool));
     screen.classList.toggle('is-ring', ring);
-    const over = e && e.target.closest && e.target.closest('.fbd-card, .fbd-pop, .fbd-pill');
+    const over = e && e.target.closest && e.target.closest('.fbd-card, .fbd-pop, .fbd-pill, .fbd-bhead, .fbd-bedge');
     if (e) ringEl.classList.toggle('is-show', ring && !over && inBox({ x: 0, y: 0, w: W, h: H }, pointer));
     else if (!ring) ringEl.classList.remove('is-show');
     ringEl.classList.toggle('is-eraser', eraser);
@@ -1501,6 +1989,12 @@
       touchUser();
     };
     if (mod) {
+      // ⌘+, ⌘− et ⌘0 : le zoom de la toile, seulement quand elle est ouverte.
+      const z = { '+': 1.25, '=': 1.25, '-': 0.8, 0: 0 }[key];
+      if (z !== undefined && boardShown() && !e.altKey) {
+        done();
+        return zoomTo(z ? board.view.k * z : 1);
+      }
       if (key !== 'z' || e.altKey) return;
       done();
       return e.shiftKey ? redo() : undo();
@@ -1526,10 +2020,14 @@
     }
     const tool = TOOLS.find((t) => t.key.toLowerCase() === key);
     const shape = SHAPES.find((k) => k.key && k.key.toLowerCase() === key);
-    if (tool) setTool(tool.id);
+    if (key === 'e' && state.tool === 'eraser') {
+      setState({ eraser: state.eraser === 'object' ? 'partial' : 'object' });
+      toast(state.eraser === 'object' ? 'Gomme : forme entière' : 'Gomme : au passage', 1400);
+    } else if (tool) setTool(tool.id);
     else if (shape) setShape({ kind: shape.id });
     else if (key === 'f') shapeBtn.fbdAct();
     else if (key === 's') toggleSticky();
+    else if (key === 'b') toggleBoard();
     else if (key === 'k') togglePop(colorPop);
     else if (key === 'c') clearAll();
     else if ((key === 'backspace' || key === 'delete') && selected.size) deleteSelection();
@@ -1719,7 +2217,7 @@
     hand.x = x;
     hand.y = y;
     if (skip) return;
-    const ui = [bar, textbar, shapePop, colorPop].some((el) => !el.hidden && el.offsetParent !== null && inBox(box(el), hand, 2));
+    const ui = [bar, textbar, boardHead, ...pops].some((el) => !el.hidden && el.offsetParent !== null && inBox(box(el), hand, 2));
     const ring = state.mode === 'draw' && !ui && (state.tool === 'pen' || isShapeTool(state.tool));
     ghostEl.classList.toggle('is-ring', ring);
     ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -1728,7 +2226,7 @@
   // Survol des boutons par la main de la démo.
   let hover = null;
   function hoverAt(ui) {
-    const b = ui && $$('.fbd-card button, .fbd-pop button').find((el) => el.offsetParent && !el.closest('[hidden]') && inBox(box(el), hand));
+    const b = ui && $$('.fbd-card button, .fbd-pop button, .fbd-btools button').find((el) => el.offsetParent && !el.closest('[hidden]') && inBox(box(el), hand));
     if (b === hover) return;
     if (hover) hover.classList.remove('is-hover');
     hover = b || null;
@@ -1845,27 +2343,31 @@
   // -------------------------------------------------------------------------
   // Scènes
   // -------------------------------------------------------------------------
-  const DUR = [3250, 4600, 7000, 10900];
+  const DUR = [3250, 4600, 7000, 10900, 12300];
   const T = (name) => $(`[data-t="${name}"]`);
 
   // La main de la démo lâche les boutons : ni survol ni appui ne restent collés.
   function letGo() {
     up();
-    for (const b of $$('.fbd-card button.is-down')) b.classList.remove('is-down');
+    for (const b of $$('.fbd-card button.is-down, .fbd-btools button.is-down')) b.classList.remove('is-down');
     if (hover) hover.classList.remove('is-hover');
     hover = null;
   }
 
   function hardReset() {
     endFade();
-    current = edit = erasing = gesture = press = null;
+    current = edit = erasing = gesture = press = boardDrag = null;
+    Object.assign(board, { open: false, dark: false, before: null, view: { x: 0, y: 0, k: 1 } });
+    boardEl.hidden = true;
+    placeBoard(boardHome());
     editEl.hidden = true;
     strokes = [];
     undoStack = [];
     redoStack = [];
     selected.clear();
     pinnedBefore = false;
-    Object.assign(state, { mode: 'off', tool: 'pen', color: PALETTE[0], size: narrow ? 3 : 6, sticky: false });
+    Object.assign(state, { mode: 'off', tool: 'pen', color: PALETTE[0], size: narrow ? 3 : 6, sticky: false, eraser: 'object' });
+    lastTool = 'pen';
     Object.assign(state.shape, { kind: 'arrow', dash: 'solid', fill: 'none', round: false });
     Object.assign(state.text, { size: narrow ? 21 : W < 1000 ? 26 : 32, bold: false, italic: false, underline: false, bg: 'none' });
     hintEl.classList.remove('is-show');
@@ -2031,6 +2533,82 @@
       }
       await wait(260);
     },
+    async function toile() {
+      showKeys([['B', '']]);
+      await wait(420);
+      let release = await hitKeys();
+      setTool('pen');
+      if (!board.open) toggleBoard();
+      await wait(260);
+      release();
+      showKeys([['⌘', 'commande'], ['V', '']]);
+      await wait(520);
+      release = await hitKeys();
+      const a = sheetBox();
+      const img = addImage(schema, { x: a.x + a.w * (narrow ? 0.5 : 0.41), y: a.y + a.h * (narrow ? 0.6 : 0.58) });
+      await wait(260);
+      release();
+      await wait(240);
+      showKeys(null);
+      // En noir, à côté de l'image : au passage en sombre, l'encre deviendra blanche.
+      await clickOn(paletteBtn, 0.8);
+      await clickOn($(`[data-color="${BLACK}"]`), 0.8);
+      const r = rectOf(img.from, img.to);
+      const v = boardView();
+      const at = (u, w) => ({ x: (r.x + r.w * u) * v.k + v.x, y: (r.y + r.h * w) * v.k + v.y });
+      const word = window.FB_I18N.t('Le nuage');
+      const size = state.text.size;
+      const tw = layoutText({ ...state.text, text: word }).w;
+      const tx = narrow ? at(0.5, 0).x - tw / 2 : Math.min(at(1, 0).x + 26, a.x + a.w - tw - 14);
+      const ty = narrow ? at(0, 0).y - size * 2.4 : at(0, 0.2).y;
+      const tip = narrow ? at(0.6, 0.1) : at(0.73, 0.2);
+      const from = narrow ? { x: at(0.5, 0).x + tw * 0.3, y: ty + size * 0.8 } : { x: tx - 10, y: ty };
+      state.shape.kind = 'arrow';
+      state.tool = 'arrow';
+      updateBar();
+      await moveTo(from.x, from.y);
+      down();
+      inputDown(from);
+      await tween(560, (t) => {
+        const s = jerk(t);
+        const p = { x: lerp(from.x, tip.x, s), y: lerp(from.y, tip.y, s) };
+        inputMove(p);
+        setHand(p.x, p.y);
+      });
+      inputUp(tip);
+      up();
+      await wait(120);
+      setTool('text');
+      await moveTo(tx, ty, 0.8);
+      openText({ x: tx, y: ty });
+      for (let i = 1; i <= word.length; i++) {
+        edit.s.text = area.value = word.slice(0, i);
+        placeEditor();
+        await wait(50 + rnd() * 50);
+      }
+      commitText();
+      setTool('pen');
+      await wait(260);
+      // La feuille défile dans tous les sens, puis recule : tout reste à sa place.
+      const v0 = board.view;
+      const go = async (b, ms) => {
+        const f = board.view;
+        await tween(ms, (t) => {
+          const s = jerk(t);
+          moveView({ x: lerp(f.x, b.x, s), y: lerp(f.y, b.y, s), k: lerp(f.k, b.k, s) });
+        });
+      };
+      await moveTo(a.x + a.w * 0.5, a.y + a.h * 0.5);
+      await go({ ...v0, x: v0.x - a.w * 0.16, y: v0.y - a.h * 0.2 }, 620);
+      await wait(160);
+      const c = centerView();
+      await go({ k: c.k * 0.66, x: a.w / 2 - ((a.w / 2 - c.x) * 0.66), y: a.h / 2 - ((a.h / 2 - c.y) * 0.66) }, 760);
+      await wait(260);
+      await go(c, 640);
+      await wait(120);
+      await clickOn(darkBtn);
+      await wait(1500);
+    },
   ];
 
   // Tout effacer, Échap, et l'écran redevient normal.
@@ -2041,6 +2619,8 @@
     await wait(420);
     const release = await hitKeys();
     exitDraw();
+    board.open = false;
+    updateBar();
     release();
     await wait(220);
     showKeys(null);
@@ -2053,8 +2633,8 @@
   }
 
   async function play(from = 0) {
-    if (typeof from === 'string') from = ['activer', 'entourer', 'annoter', 'coller'].indexOf(from);
-    from = clamp(from | 0, 0, 3);
+    if (typeof from === 'string') from = ['activer', 'entourer', 'annoter', 'coller', 'toile'].indexOf(from);
+    from = clamp(from | 0, 0, scenes.length - 1);
     cancelRun();
     started = true;
     userPaused = false;
@@ -2078,7 +2658,7 @@
       setHand(hand.x || W * 0.62, hand.y || H * 0.6);
       ghostEl.classList.add('is-show');
       for (;;) {
-        for (let i = from; i < 4; i++) {
+        for (let i = from; i < scenes.length; i++) {
           scene = i;
           elapsed = 0;
           await scenes[i]();
@@ -2160,12 +2740,14 @@
       const mv = (p) => ({ ...p, x: p.x * kx, y: p.y * ky });
       const fit = (s) => {
         const pin = s.pin && { ...s.pin, x: s.pin.x * kx, y: s.pin.y * ky };
-        return s.tool === 'text' ? { ...s, ...mv(s), pin } : { ...s, points: s.points.map(mv), from: mv(s.from), to: mv(s.to), pin };
+        return s.board ? s : { ...mapStroke(s, mv), pin };
       };
       strokes = strokes.map(fit);
       undoStack = undoStack.map((l) => l.map(fit));
       redoStack = [];
     }
+    board.before = null;
+    placeBoard(boardHome());
     placeSlide(true);
     homeBar();
     restack();
@@ -2466,7 +3048,7 @@
       updateControls();
     },
     get state() {
-      return { ...state, who, scene, elapsed, W, H, narrow, strokes: strokes.length, looping: !!raf };
+      return { ...state, who, scene, elapsed, W, H, narrow, strokes: strokes.length, board: { ...board }, looping: !!raf };
     },
   };
 })();

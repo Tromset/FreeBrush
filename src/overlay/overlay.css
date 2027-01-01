@@ -34,21 +34,6 @@ canvas {
   touch-action: none;
 }
 
-/* Liseré bleu qui signale que le mode dessin est actif. */
-#frame {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 200ms ease-out;
-  box-shadow:
-    inset 0 0 0 2px rgba(var(--rgb-logo-primary), 0.85),
-    inset 0 0 28px rgba(var(--rgb-logo-primary), 0.3);
-}
-body.drawing #frame {
-  opacity: 1;
-}
-
 /* Curseur : un anneau à la taille et la couleur du pinceau. */
 #cursor {
   position: fixed;
@@ -434,14 +419,10 @@ body.drawing.select-tool {
   cursor: crosshair;
 }
 
-/* Mode souris : les clics traversent l'overlay (seule la barre les capte). Le liseré
-   s'estompe pour signaler qu'on n'est plus en train de dessiner. */
+/* Mode souris : les clics traversent l'overlay (seule la barre les capte). */
 body.drawing.mouse-tool {
   cursor: default;
   background: transparent;
-}
-body.drawing.mouse-tool #frame {
-  opacity: 0.35;
 }
 
 /* Pilule posée au-dessus de la sélection : nombre d'éléments, dupliquer, supprimer. */
@@ -1229,13 +1210,43 @@ body.drawing.mouse-tool #frame {
 }
 
 /* ---------------- Toile ---------------- */
-/* Une feuille reste blanche, même en thème sombre : ses couleurs sont fixes. */
+/* La toile est claire ou sombre à part du thème : c'est son bouton (lune, soleil) qui choisit. */
+#board,
+#board-sheet {
+  --b-sheet: #fff;
+  --b-dot: #d4d8de;
+  --b-head: #f7f8f9;
+  --b-line: #e3e6ea;
+  --b-edge: rgba(15, 23, 42, 0.18);
+  --b-title: #374151;
+  --b-ink: #4b5563;
+  --b-hover: #e7eaee;
+  --b-strong: #111827;
+  --b-help: #6b7280;
+  --b-key: #f1f3f5;
+  --b-corner: #9aa3af;
+}
+#board.dark,
+#board-sheet.dark {
+  --b-sheet: #1e1f22;
+  --b-dot: #3d4046;
+  --b-head: #2a2c30;
+  --b-line: #3a3d43;
+  --b-edge: rgba(255, 255, 255, 0.2);
+  --b-title: #e5e7eb;
+  --b-ink: #c3c8d0;
+  --b-hover: #3b3e45;
+  --b-strong: #fff;
+  --b-help: #a5abb5;
+  --b-key: #33363c;
+  --b-corner: #7b828d;
+}
 #board-sheet {
   position: fixed;
   overflow: hidden;
   border-radius: 0 0 12px 12px;
-  background-color: #fff;
-  background-image: radial-gradient(circle at 1px 1px, #d4d8de 1px, transparent 1.3px);
+  background-color: var(--b-sheet);
+  background-image: radial-gradient(circle at 1px 1px, var(--b-dot) 1px, transparent 1.3px);
   box-shadow: 0 18px 50px rgba(15, 23, 42, 0.28);
 }
 #board-canvas {
@@ -1254,8 +1265,8 @@ body.drawing.mouse-tool #frame {
   line-height: 1.7;
   padding: 10px 12px;
   border-radius: 10px;
-  background: #fff;
-  color: #6b7280;
+  background: var(--b-sheet);
+  color: var(--b-help);
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -1263,9 +1274,9 @@ body.drawing.mouse-tool #frame {
   opacity: 1;
 }
 #board-sheet kbd {
-  color: #374151;
-  background: #f1f3f5;
-  border-color: #d4d8de;
+  color: var(--b-title);
+  background: var(--b-key);
+  border-color: var(--b-dot);
 }
 #board-sheet.dropping::after {
   content: '';
@@ -1279,7 +1290,7 @@ body.drawing.mouse-tool #frame {
   position: fixed;
   pointer-events: none;
   border-radius: 12px;
-  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 0 0 1px var(--b-edge);
   cursor: default;
 }
 #board[hidden],
@@ -1308,9 +1319,9 @@ body.drawing.mouse-tool #frame {
   align-items: center;
   justify-content: space-between;
   border-radius: 12px 12px 0 0;
-  border-bottom: 1px solid #e3e6ea;
-  background: #f7f8f9;
-  color: #374151;
+  border-bottom: 1px solid var(--b-line);
+  background: var(--b-head);
+  color: var(--b-title);
   pointer-events: auto;
   cursor: grab;
   touch-action: none;
@@ -1328,12 +1339,12 @@ body.moving-board * {
 #board-head .tbtn {
   width: 28px;
   height: 28px;
-  color: #4b5563;
+  color: var(--b-ink);
   cursor: default;
 }
 #board-head .tbtn:hover {
-  background: #e7eaee;
-  color: #111827;
+  background: var(--b-hover);
+  color: var(--b-strong);
 }
 #board-head .tbtn svg.icon {
   width: 16px;
@@ -1346,15 +1357,15 @@ body.moving-board * {
   border: 0;
   border-radius: 8px;
   background: none;
-  color: #4b5563;
+  color: var(--b-ink);
   font: inherit;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
 #board-head .bzoom:hover {
-  background: #e7eaee;
-  color: #111827;
+  background: var(--b-hover);
+  color: var(--b-strong);
 }
 /* Bords : une bande fine, surtout à l'extérieur pour ne pas mordre sur le dessin. */
 .bedge {
@@ -1399,7 +1410,7 @@ body.moving-board * {
   bottom: 9px;
   width: 8px;
   height: 8px;
-  border: solid #9aa3af;
+  border: solid var(--b-corner);
   border-width: 0 2px 2px 0;
   border-radius: 0 0 4px 0;
 }

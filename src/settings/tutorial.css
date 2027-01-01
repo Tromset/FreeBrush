@@ -159,7 +159,7 @@
   }
 }
 
-/* 1 : les touches s'enfoncent, le liseré et la barre arrivent. */
+/* 1 : les touches s'enfoncent, la barre arrive. */
 .t-key rect {
   fill: var(--color-background);
   stroke: var(--color-line-strong);
@@ -184,12 +184,6 @@
     transform: translateY(3px);
   }
 }
-.t-frame {
-  fill: none;
-  stroke: var(--color-background-ui);
-  stroke-width: 3;
-  animation: t-show 4.2s ease-out infinite;
-}
 .t-bar {
   fill: var(--color-background);
   stroke: var(--color-line-strong);
@@ -198,19 +192,6 @@
 .t-bar circle {
   fill: var(--color-logo-primary);
   stroke: none;
-}
-@keyframes t-show {
-  0%,
-  24% {
-    opacity: 0;
-  }
-  32%,
-  94% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
 }
 @keyframes t-rise {
   0%,

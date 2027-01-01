@@ -55,13 +55,13 @@ FreeBrush n'est pas dans le dossier Applications : refais l'étape 2, puis relan
 
 Le même tuto, animé, est dans l'app : ouvre FreeBrush et clique sur l'onglet **Tuto**.
 
-1. **Ouvre le mode dessin** : appuie sur `⌃` `⇧` `D` (Control + Maj + D). Un liseré bleu et la barre d'outils apparaissent.
+1. **Ouvre le mode dessin** : appuie sur `⌃` `⇧` `D` (Control + Maj + D). La barre d'outils apparaît : tu peux dessiner.
 2. **Dessine** : `P` pour le stylo, `F` pour les formes. Garde `⇧` appuyée pour un trait droit, un carré ou un cercle.
 3. **Change de couleur** : touches `1` à `8`, ou `K` pour toute la palette. `[` et `]` règlent l'épaisseur.
 4. **Écris** : `T`, clique, tape, puis `Échap` pour valider.
 5. **Gomme** : `E`. Encore `E` pour choisir entre effacer **la forme entière** ou seulement **au passage**. `⌘Z` annule.
 6. **Déplace** : `⇧` + glisser entoure tes dessins ; glisse-les ensuite, ou tire une poignée pour les agrandir.
-7. **Ouvre une toile** : `B` pose une feuille blanche sur l'écran. Colle une image dessus (`⌘V`) ou glisse-la, puis annote-la. La molette déplace la vue, pincer zoome, le dessin reste à sa place.
+7. **Ouvre une toile** : `B` pose une feuille sur l'écran, claire ou sombre (bouton lune). Colle une image dessus (`⌘V`) ou glisse-la, puis annote-la. La molette déplace la vue, pincer zoome, le dessin reste à sa place.
 8. **Sors** : `Échap`.
 
 ## Les touches
@@ -74,7 +74,7 @@ Le même tuto, animé, est dans l'app : ouvre FreeBrush et clique sur l'onglet *
 | `E`    | gomme (encore `E` : change de mode)       |
 | `K`    | couleurs                                  |
 | `S`    | sticky : le dessin colle à la fenêtre     |
-| `B`    | toile blanche, avec des images            |
+| `B`    | toile claire ou sombre, avec des images   |
 | `M`    | souris : cliquer sans quitter le dessin   |
 | `⌘Z`   | annuler                                   |
 | `C`    | tout effacer                              |

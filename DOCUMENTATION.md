@@ -15,7 +15,7 @@ FreeBrush tourne à partir de **macOS 12 (Monterey)**, testé pour la 12.7.6 et 
 - Le cœur de l'app est en **Rust** avec [Tauri 2](https://tauri.app) : l'app est bien plus légère qu'avec Electron (pas de Chromium embarqué, elle utilise le moteur web de macOS). Elle déclare macOS 12 comme minimum, et la compilation le vérifie.
 - Rust : installe-le une fois avec `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y`. Il sert à compiler l'app (`npm start`, `npm run build`, `freebrush update`).
 - Les pages utilisent le moteur web de macOS, celui de Safari 15 sur Monterey : pas de `color-mix()` ni d'autres nouveautés CSS ou JavaScript qu'il ne connaît pas (sur macOS 12.7.6, `color-mix()` rendait la barre d'outils transparente).
-- La taille de l'écran et la place du Dock sont lues dans `NSScreen`, en points : sur certains Mac (résolution « mise à l'échelle », écran externe), les mesures de Tauri laissaient la fenêtre de dessin trop petite, le liseré bleu au milieu de l'écran et la barre d'outils bloquée loin du Dock.
+- La taille de l'écran et la place du Dock sont lues dans `NSScreen`, en points : sur certains Mac (résolution « mise à l'échelle », écran externe), les mesures de Tauri laissaient la fenêtre de dessin trop petite et la barre d'outils bloquée loin du Dock.
 - Node.js : prends la version **22 LTS**. Node 24 et plus exige macOS 13.5 et ne s'installe pas sur Monterey.
 
 ## Lancer
@@ -88,7 +88,7 @@ Le site et le bouton de mise à jour lisent la dernière Release : une version n
 1. augmente la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `src-tauri/Cargo.lock` ;
 2. fusionne sur `main` ;
 3. sur un Mac, `freebrush update --no-app` puis `freebrush dmg` : le `.dmg` universel s'affiche dans le Finder ;
-4. crée [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) au tag `v<version>` (`v2.1.0`, sans point après le « v » : `freebrush dmg` affiche le bon) et joins-y le `.dmg` sans le renommer (pas `--native` : seul l'universel est proposé).
+4. crée [une nouvelle Release](https://github.com/Tromset/FreeBrush/releases/new) au tag `v<version>` (`v2.1.1`, sans point après le « v » : `freebrush dmg` affiche le bon) et joins-y le `.dmg` sans le renommer (pas `--native` : seul l'universel est proposé).
 
 Aucune action GitHub ne tourne sur ce dépôt : avant de publier, lance `npm test` et `npm run test:page` sur le Mac. Netlify, lui, redéploie le site tout seul à chaque fusion.
 
@@ -106,7 +106,7 @@ Comme l'app, le site doit marcher dans Safari 15, et sans animation quand « Ré
 ## Partager FreeBrush (.dmg)
 
 ```bash
-freebrush dmg             # → dist/FreeBrush-2.1.0-universal.dmg (tous les Mac), affiché dans le Finder
+freebrush dmg             # → dist/FreeBrush-2.1.1-universal.dmg (tous les Mac), affiché dans le Finder
 freebrush dmg --native    # → seulement pour ce type de Mac (Apple Silicon ou Intel), deux fois plus léger
 ```
 
@@ -135,7 +135,7 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `L` / `A`       | ligne / flèche                          |
 | `R` / `O`       | rectangle / ellipse                     |
 | `S`             | mode **sticky** (voir plus bas)         |
-| `B`             | **toile** blanche (voir plus bas)       |
+| `B`             | **toile** (voir plus bas)               |
 | `T`             | texte (voir plus bas)                   |
 | `E`             | gomme ; encore `E` : change de mode (voir plus bas) |
 | `1` à `8`       | couleurs de la palette                  |
@@ -240,11 +240,12 @@ En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush
 
 ## Toile
 
-Le bouton **toile** de la barre, à côté de l'éclaboussure (ou `B`), pose une feuille blanche sur l'écran. Tous les outils y marchent comme ailleurs.
+Le bouton **toile** de la barre, à côté de l'éclaboussure (ou `B`), pose une feuille sur l'écran. Tous les outils y marchent comme ailleurs.
 
 - **Taille et place** : glisse un bord ou un coin pour la redimensionner, sa barre de titre pour la déplacer. Double-clic sur la barre de titre : plein écran, puis retour. Le cadre est mémorisé.
 - **Défilement** : la molette ou le trackpad déplace la vue dans toutes les directions, sans limite. Dessins, textes et images gardent leur place les uns par rapport aux autres. Le bouton **Recentrer** ramène la vue sur le contenu, en dézoomant s'il n'y tient pas.
 - **Zoom** : pince le trackpad, `⌘` + molette, `⌘+` / `⌘−`, ou les boutons `−` et `+` de la barre de titre, de 10 % à 800 %. `⌘0`, ou un clic sur le pourcentage, revient à 100 %. Traits, textes et images grandissent ensemble. Avec l'outil Texte, `⌘+` et `⌘−` règlent la taille du texte.
+- **Claire ou sombre** : le bouton lune / soleil de sa barre de titre, ou **Réglages → Dessin → Toile**. Le choix est mémorisé et ne dépend pas du thème. Sur la feuille sombre, l'encre noire s'affiche en blanc, sauf sur une image ; elle redevient noire sur la feuille claire.
 - **Images** : colle-les (`⌘V`), choisis-les avec le bouton **Image**, ou glisse-les. Pour attraper un fichier dans le Finder, prends d'abord la souris avec `M` ; l'outil d'avant revient dès que l'image est posée. Pour une image du web, le plus sûr est de la copier puis de la coller.
 - **Annoter** : la gomme n'efface que le dessin, jamais l'image. Avec l'outil Sélection (`V`), une image se déplace, pivote, s'agrandit en gardant ses proportions, et se supprime avec `⌫`.
 - **Masquer** : `B` ou la croix. Le contenu est gardé, aussi quand on quitte le mode dessin, et revient tel quel. Il est perdu quand FreeBrush se ferme.
@@ -257,7 +258,6 @@ L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans
 - la barre d'outils reste cliquable : choisis un outil pour reprendre le dessin ;
 - si une toile est ouverte, elle capte aussi les clics : cliquer dessus reprend le dessin ;
 - le raccourci du mode dessin (**⌃⇧D** par défaut) reprend le dernier outil au lieu de quitter ; « Reprendre le dessin » est aussi dans la barre de menus ;
-- le liseré bleu s'estompe tant que le mode souris est actif ;
 - le mode souris n'est pas mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
 
 ## Sélectionner, déplacer, redimensionner, pivoter, supprimer

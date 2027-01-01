@@ -6,7 +6,7 @@
     <title>FreeBrush : dessine sur ton écran</title>
     <meta
       name="description"
-      content="FreeBrush dessine et annote par-dessus toutes les fenêtres de ton Mac. Gratuit, 5 Mo, macOS 12 et plus."
+      content="FreeBrush dessine et annote par-dessus toutes les fenêtres de ton Mac, ou sur une toile à part. Gratuit, 5 Mo, macOS 12 et plus."
     />
     <meta property="og:title" content="FreeBrush : dessine sur ton écran" />
     <meta property="og:description" content="Entoure, flèche, écris par-dessus toutes les fenêtres de ton Mac. Gratuit." />
@@ -36,6 +36,7 @@
         </a>
         <nav aria-label="Navigation">
           <a href="#demo">Démo</a>
+          <a href="#toile">Toile</a>
           <a href="#installer">Installer</a>
           <a href="https://github.com/Tromset/FreeBrush">Code source</a>
           <label class="lang notranslate">
@@ -98,7 +99,48 @@
         <button class="key" data-key="t" aria-pressed="false"><b>T</b><span>texte</span></button>
         <button class="key" data-key="s" aria-pressed="false"><b>S</b><span>sticky</span></button>
         <button class="key" data-key="e" aria-pressed="false"><b>E</b><span>gomme</span></button>
+        <button class="key" data-key="b" aria-pressed="false"><b>B</b><span>toile</span></button>
         <button class="key" data-key="k" aria-pressed="false"><b>K</b><span>couleurs</span></button>
+      </div>
+    </section>
+
+    <section class="canvas" id="toile">
+      <div class="say">
+        <h2>Une feuille quand l’écran ne suffit plus</h2>
+        <p>Appuie sur <kbd>B</kbd> : une toile se pose sur tes fenêtres, sans bord et sans fin.</p>
+        <ul>
+          <li><b>Fais défiler, zoome</b> : tes dessins restent à leur place sur la feuille.</li>
+          <li><b>Glisse ou colle une image</b>, puis entoure, flèche, annote.</li>
+          <li><b>Claire ou sombre</b> : sur la feuille sombre, l’encre noire devient blanche.</li>
+        </ul>
+        <button class="see" id="see" hidden>Voir dans la démo</button>
+      </div>
+      <div class="page" id="page">
+        <div class="page-bar">
+          <span>Toile</span>
+          <button id="lamp" aria-pressed="false" aria-label="Toile sombre" title="Toile sombre">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M12 3a6.4 6.4 0 0 0 9 9 9 9 0 1 1-9-9z" /><g class="sun"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></g></svg>
+          </button>
+        </div>
+        <svg class="page-art" viewBox="0 0 600 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb9e6" /><stop offset="1" stop-color="#f6dfc8" /></linearGradient>
+            <clipPath id="photo"><rect x="60" y="120" width="300" height="200" rx="6" /></clipPath>
+          </defs>
+          <g clip-path="url(#photo)">
+            <path d="M60 120h300v200H60z" fill="url(#dusk)" />
+            <circle cx="106" cy="164" r="18" fill="#fff3cf" />
+            <path d="M60 262l62-66 40 38 52-72 58 70 34-28 54 52v64H60z" fill="#6f8fb5" />
+            <path d="M60 296l80-46 62 34 70-42 88 46v32H60z" fill="#33527c" />
+          </g>
+          <g class="draw">
+            <path class="red" pathLength="1" d="M250 164c-32-34-76-26-82 4-6 32 24 62 50 60 34-2 54-40 24-70" />
+            <path class="ink" pathLength="1" d="M404 128C366 120 314 126 268 152" />
+            <path class="ink" pathLength="1" d="M288 130l-22 23 31 5" />
+            <path class="blue" pathLength="1" d="M418 236c20-8 34 8 52 0s34 8 52 0M418 268c16-7 28 7 44 0s28 7 44 0" />
+          </g>
+          <text x="414" y="138">Le sommet</text>
+        </svg>
       </div>
     </section>
 
@@ -126,28 +168,43 @@
         <h2>Installer</h2>
         <ol class="steps">
           <li><b>Ouvre le .dmg</b> téléchargé et glisse FreeBrush dans <b>Applications</b>.</li>
-          <li><b>Lance FreeBrush.</b> macOS bloque la première ouverture : l’app n’a pas de certificat Apple payant.</li>
           <li>
-            <b>Autorise-la</b> dans Réglages Système → Confidentialité et sécurité → <b>Ouvrir quand même</b>. Sur macOS
-            12 : Préférences Système → Sécurité et confidentialité → Général.
+            <b>Ouvre le Terminal</b> : <kbd>⌘</kbd> <kbd>Espace</kbd>, tape « Terminal », puis <kbd>Entrée</kbd>. Colle cette
+            ligne et valide.
+            <div class="cmd">
+              <pre class="notranslate"><code id="cmd">xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
+              <button id="copy" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15.5A2.5 2.5 0 0 1 4 13.5v-7A2.5 2.5 0 0 1 6.5 4h7a2.5 2.5 0 0 1 2 1" /></g><path class="check" pathLength="1" d="M5 12.5l5 5L19.5 7" /></svg>
+                <span aria-live="polite">Copier</span>
+              </button>
+            </div>
+            S’il n’affiche rien, c’est normal : la commande a marché.
           </li>
+          <li><b>Lance FreeBrush</b> depuis le dossier Applications. C’est prêt.</li>
           <li>Appuie sur <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>D</kbd> et dessine. <kbd>Échap</kbd> pour sortir.</li>
-          <li>
-            <b>Mode sticky</b> : accepte les demandes de macOS. Dans Chrome, Brave ou Edge, coche une fois Afficher →
-            Options pour les développeurs → <b>Autoriser JavaScript dans les événements Apple</b> (dans Safari : Réglages
-            → Développeur). Les dessins entrent alors dans la page et défilent avec elle. Rien ne sort de ton Mac.
-          </li>
         </ol>
         <details>
-          <summary>macOS dit que l’app est «&nbsp;endommagée&nbsp;»</summary>
-          <p>Ouvre le Terminal, colle cette ligne, puis relance FreeBrush. C’est à faire une seule fois.</p>
-          <div class="cmd">
-            <pre class="notranslate"><code id="cmd">xattr -dr com.apple.quarantine /Applications/FreeBrush.app</code></pre>
-            <button id="copy" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15.5A2.5 2.5 0 0 1 4 13.5v-7A2.5 2.5 0 0 1 6.5 4h7a2.5 2.5 0 0 1 2 1" /></g><path class="check" pathLength="1" d="M5 12.5l5 5L19.5 7" /></svg>
-              <span aria-live="polite">Copier</span>
-            </button>
-          </div>
+          <summary>À quoi sert cette commande ?</summary>
+          <p>
+            macOS bloque les apps téléchargées sans certificat Apple payant, et FreeBrush n’en a pas. La commande retire ce
+            blocage, pour FreeBrush seulement. C’est à faire une seule fois.
+          </p>
+        </details>
+        <details>
+          <summary>Je préfère ne pas utiliser le Terminal</summary>
+          <p>
+            Ouvre FreeBrush une fois : macOS refuse. Va ensuite dans Réglages Système → Confidentialité et sécurité →
+            <b>Ouvrir quand même</b>. Sur macOS 12 : Préférences Système → Sécurité et confidentialité → Général.
+          </p>
+          <p>Si macOS dit que l’app est « endommagée », il faut passer par la commande.</p>
+        </details>
+        <details>
+          <summary>Mode sticky dans le navigateur</summary>
+          <p>
+            Accepte les demandes de macOS. Dans Chrome, Brave ou Edge, coche une fois Afficher → Options pour les
+            développeurs → <b>Autoriser JavaScript dans les événements Apple</b> (dans Safari : Réglages → Développeur). Les
+            dessins entrent alors dans la page et défilent avec elle. Rien ne sort de ton Mac.
+          </p>
         </details>
         <details>
           <summary>Rester à jour</summary>
@@ -171,7 +228,8 @@
       </a>
       <footer>
         <a href="https://github.com/Tromset/FreeBrush/releases">Toutes les versions</a>
-        <a href="https://github.com/Tromset/FreeBrush#readme">Mode d’emploi</a>
+        <a href="https://github.com/Tromset/FreeBrush#readme">Tuto</a>
+        <a href="https://github.com/Tromset/FreeBrush/blob/main/DOCUMENTATION.md">Documentation</a>
         <a href="https://github.com/Tromset/FreeBrush/issues">Signaler un problème</a>
       </footer>
     </section>

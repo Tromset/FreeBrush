@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Toile (bouton à côté de Sticky, touche B) : une feuille blanche posée sur l'écran, avec
+// Toile (bouton à côté de Sticky, touche B) : une feuille, claire ou sombre, posée sur l'écran, avec
 // son propre contenu (dessins, textes, images).
 //   · la feuille se déplace par sa barre de titre et se redimensionne par ses bords ;
 //   · la molette déplace la vue : chaque élément reste à sa place sur la toile ;
@@ -25,6 +25,7 @@ const board = {
   zoom: 1, // zoom des éléments tels qu'ils sont stockés
   // Défilement et zoom déjà affichés, pas encore reportés : un point p se voit en p·k + (x, y).
   lag: { x: 0, y: 0, k: 1 },
+  dark: false, // feuille sombre (réglage boardTheme)
   before: null, // cadre d'avant le plein écran
 };
 let boardEl = null; // barre de titre et poignées, au-dessus des calques
@@ -38,6 +39,7 @@ let boardSettle = null;
 let boardGlide = 0;
 let zoomGoal = 1; // zoom visé par l'animation en cours
 let zoomLabel = null;
+let darkBtn = null;
 
 const liveZoom = () => board.zoom * board.lag.k;
 const boardOn = () => board.open && mode === 'draw' && !!board.rect;
@@ -76,6 +78,41 @@ function drawBoard() {
   markBlank();
 }
 
+// --- Claire ou sombre ---
+// Sur la feuille sombre, un trait presque noir s'affiche en blanc, sauf s'il commence sur une
+// image : là, c'est l'image qui fait le fond. Sa vraie couleur n'est pas touchée.
+function inkOf(s) {
+  if (!board.dark || !s.board || !s.color || COLORS.luminance(s.color) > 0.12) return s.color;
+  const p = s.from || s;
+  const onImage = strokes.some((i) => i.tool === 'image' && i.board && inPolygon(p, i.outline.pts));
+  return onImage ? s.color : '#fbfbfb';
+}
+
+function applyBoardTheme() {
+  const dark = settings.boardTheme === 'dark';
+  if (dark === board.dark) return;
+  board.dark = dark;
+  renderBoardTheme();
+  drawBoard();
+  renderLive();
+  styleEditor();
+  updateCursorStyle();
+}
+
+function renderBoardTheme() {
+  boardEl.classList.toggle('dark', board.dark);
+  sheetEl.classList.toggle('dark', board.dark);
+  darkBtn.innerHTML = board.dark ? ICONS.sun : ICONS.moon;
+  darkBtn.title = board.dark ? 'Toile claire' : 'Toile sombre';
+}
+
+function toggleBoardTheme() {
+  const boardTheme = board.dark ? 'light' : 'dark';
+  settings = { ...settings, boardTheme };
+  applyBoardTheme();
+  api.setSettings({ boardTheme });
+}
+
 // Le mode d'emploi s'affiche tant que la feuille est vide.
 function markBlank() {
   sheetEl.classList.toggle('blank', !edit && !current && !strokes.some((s) => s.board));
@@ -97,7 +134,7 @@ function placeBoard() {
   sheetEl.hidden = !on;
   boardBtn.classList.toggle('on', board.open);
   boardBtn.setAttribute('aria-checked', String(board.open));
-  boardBtn.title = board.open ? 'Masquer la toile (B) : son contenu est gardé' : 'Toile blanche (B) : dessiner sur une feuille, avec des images';
+  boardBtn.title = board.open ? 'Masquer la toile (B) : son contenu est gardé' : 'Toile (B) : dessiner sur une feuille, avec des images';
   if (!on) return;
   const r = board.rect;
   const a = boardArea();
@@ -514,12 +551,15 @@ function buildBoard() {
   file.addEventListener('cancel', endPicking);
   window.addEventListener('focus', endPicking);
   zoomLabel = button('bzoom', '100 %', `Revenir à 100 % (${MOD}0)`, () => zoomTo(1));
+  darkBtn = button('tbtn', '', '', toggleBoardTheme);
+  renderBoardTheme();
   $('#board-tools').append(
     button('tbtn', ICONS.minus, `Dézoomer (${MOD}−)`, () => stepZoom(-1)),
     zoomLabel,
     button('tbtn', ICONS.plus, `Zoomer (${MOD}+)`, () => stepZoom(1)),
     button('tbtn', ICONS.image, 'Ajouter une image', pick),
     button('tbtn', ICONS.focus, 'Recentrer la vue sur le contenu', centerBoard),
+    darkBtn,
     button('tbtn', ICONS.x, 'Masquer la toile (B) : son contenu est gardé', () => showBoard(false))
   );
 

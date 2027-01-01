@@ -328,6 +328,8 @@ function punchCuts(ctx, s) {
 }
 
 function drawStroke(ctx, s) {
+  const ink = inkOf(s);
+  if (ink !== s.color) s = { ...s, color: ink };
   if (s.cuts) {
     // À l'écran, le calque de travail isole l'élément : la gomme ne perce pas ses voisins.
     // Dans une page (page-link.js), chaque dessin a déjà son propre canvas.
@@ -2283,7 +2285,9 @@ function styleEditor() {
   const t = state.text;
   const pad = padOf(t.size);
   const z = zoomOf(edit);
-  const ink = t.bg === 'fill' ? contrastOf(state.color) : state.color;
+  // Même couleur que sur la toile, qui peut être sombre.
+  const color = inkOf({ color: state.color, board: edit.board, x: edit.x, y: edit.y });
+  const ink = t.bg === 'fill' ? contrastOf(color) : color;
   editor.style.font = fontOf(t);
   editor.style.lineHeight = `${lineHeightOf(t.size)}px`;
   editor.style.padding = `${pad}px`;
@@ -2296,10 +2300,10 @@ function styleEditor() {
   editor.style.textAlign = t.align;
   editor.style.textDecoration = t.underline ? 'underline' : 'none';
   editor.style.setProperty('--pad', `${pad}px`);
-  editor.style.setProperty('--c', state.color);
-  editor.style.setProperty('--c-soft', COLORS.withAlpha(state.color, 0.22));
+  editor.style.setProperty('--c', color);
+  editor.style.setProperty('--c-soft', COLORS.withAlpha(color, 0.22));
   editor.style.setProperty('--ink', ink);
-  editor.style.setProperty('--halo', contrastOf(state.color));
+  editor.style.setProperty('--halo', contrastOf(color));
   editor.style.setProperty('--halo-w', `${Math.max(2, t.size * 0.14)}px`);
   editor.style.setProperty('--ul', `${Math.max(1, t.size / 16)}px`);
   editor.style.setProperty('--ul-off', `${Math.max(2, t.size * 0.1)}px`);
@@ -3917,6 +3921,7 @@ function applySettings(s) {
   settings = s || settings;
   if (!barMove) barSpot = validSpot(settings.toolbarSpot);
   placeToolbar();
+  applyBoardTheme();
   const nextPalette = COLORS.sanitizePalette(settings.palette);
   if (nextPalette.join() !== palette.join()) {
     palette = nextPalette;

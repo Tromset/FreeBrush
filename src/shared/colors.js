@@ -152,6 +152,7 @@ window.FB_COLORS = (() => {
     toHsl,
     fromHsl,
     mix,
+    luminance,
     contrastOf,
     same,
     harmony,
