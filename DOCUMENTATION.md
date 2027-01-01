@@ -243,13 +243,12 @@ En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush
 Le bouton **toile** de la barre, à côté de l'éclaboussure (ou `B`), pose une feuille blanche sur l'écran. Tous les outils y marchent comme ailleurs.
 
 - **Taille et place** : glisse un bord ou un coin pour la redimensionner, sa barre de titre pour la déplacer. Double-clic sur la barre de titre : plein écran, puis retour. Le cadre est mémorisé.
-- **Défilement** : la molette ou le trackpad déplace la vue dans toutes les directions, sans limite. Dessins, textes et images gardent leur place les uns par rapport aux autres. Le bouton **Recentrer** ramène la vue sur le contenu.
+- **Défilement** : la molette ou le trackpad déplace la vue dans toutes les directions, sans limite. Dessins, textes et images gardent leur place les uns par rapport aux autres. Le bouton **Recentrer** ramène la vue sur le contenu, en dézoomant s'il n'y tient pas.
+- **Zoom** : pince le trackpad, `⌘` + molette, `⌘+` / `⌘−`, ou les boutons `−` et `+` de la barre de titre, de 10 % à 800 %. `⌘0`, ou un clic sur le pourcentage, revient à 100 %. Traits, textes et images grandissent ensemble. Avec l'outil Texte, `⌘+` et `⌘−` règlent la taille du texte.
 - **Images** : colle-les (`⌘V`), choisis-les avec le bouton **Image**, ou glisse-les. Pour attraper un fichier dans le Finder, prends d'abord la souris avec `M` ; l'outil d'avant revient dès que l'image est posée. Pour une image du web, le plus sûr est de la copier puis de la coller.
 - **Annoter** : la gomme n'efface que le dessin, jamais l'image. Avec l'outil Sélection (`V`), une image se déplace, pivote, s'agrandit en gardant ses proportions, et se supprime avec `⌫`.
 - **Masquer** : `B` ou la croix. Le contenu est gardé, aussi quand on quitte le mode dessin, et revient tel quel. Il est perdu quand FreeBrush se ferme.
 - `⌘A` et `C` (tout effacer) ne touchent que ce qui est visible : `C` n'efface jamais une toile masquée, mais vide la toile affichée en même temps que l'écran (`⌘Z` pour revenir).
-
-La toile ne zoome pas.
 
 ## Mode souris
 

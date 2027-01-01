@@ -155,7 +155,11 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const lineWidthOf = (s) => s.size;
+// Tailles gardées à 100 % ; à l'écran, les éléments de la toile suivent son zoom.
+const zoomOf = (s) => (s.board ? board.zoom : 1);
+const lineWidthOf = (s) => s.size * zoomOf(s);
+// Place que prennent une pointe de flèche, un halo… autour des points de l'élément.
+const marginOf = (s) => zoomOf(s) * (s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4);
 const eraserRadius = () => Math.max(8, state.size * 2);
 
 // Trait de stylet sensible à la pression : chaque point garde son facteur d'épaisseur
@@ -248,7 +252,7 @@ function drawFlattened(ctx, s) {
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   const b = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
-  const m = s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4;
+  const m = marginOf(s);
   const x = Math.max(0, Math.floor((b.x0 - m) * T.a + T.e));
   const y = Math.max(0, Math.floor((b.y0 - m) * T.d + T.f));
   const w = Math.min(c.width, Math.ceil((b.x1 + m) * T.a + T.e)) - x;
@@ -267,9 +271,10 @@ function drawFlattened(ctx, s) {
 
 // Formes : tirets ou pointillés, proportionnés à l'épaisseur.
 function dashOf(s) {
-  const w = lineWidthOf(s);
-  if (s.dash === 'dash') return [Math.max(8, w * 3), Math.max(6, w * 2.2)];
-  if (s.dash === 'dot') return [0.01, Math.max(5, w * 2.2)];
+  const w = s.size;
+  const z = zoomOf(s);
+  if (s.dash === 'dash') return [Math.max(8, w * 3) * z, Math.max(6, w * 2.2) * z];
+  if (s.dash === 'dot') return [0.01, Math.max(5, w * 2.2) * z];
   return [];
 }
 const hasFill = (s) => isBox(s) && (s.fill === 'soft' || s.fill === 'solid');
@@ -353,7 +358,7 @@ function drawStroke(ctx, s) {
       const { from: a, to: b } = s;
       const ang = Math.atan2(b.y - a.y, b.x - a.x);
       const len = Math.hypot(b.x - a.x, b.y - a.y);
-      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2), len * (heads === 'both' ? 0.4 : 0.6));
+      const head = heads === 'none' ? 0 : Math.min(Math.max(14, s.size * 3.2) * zoomOf(s), len * (heads === 'both' ? 0.4 : 0.6));
       const back = head * 0.7;
       const start = heads === 'both' ? { x: a.x + Math.cos(ang) * back, y: a.y + Math.sin(ang) * back } : a;
       ctx.setLineDash(dashOf(s));
@@ -363,7 +368,7 @@ function drawStroke(ctx, s) {
       ctx.stroke();
       ctx.setLineDash([]);
       if (heads === 'none') break;
-      ctx.lineWidth = Math.min(s.size, 4);
+      ctx.lineWidth = Math.min(s.size, 4) * zoomOf(s);
       arrowHead(ctx, b, ang, head);
       if (heads === 'both') arrowHead(ctx, a, ang + Math.PI, head);
       break;
@@ -382,7 +387,7 @@ function drawStroke(ctx, s) {
       ctx.rotate(s.angle || 0);
       ctx.setLineDash(dashOf(s));
       ctx.beginPath();
-      if (s.round) ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, Math.min(r.w / 2, r.h / 2, Math.max(8, Math.min(r.w, r.h) * 0.18)));
+      if (s.round) ctx.roundRect(-r.w / 2, -r.h / 2, r.w, r.h, Math.min(r.w / 2, r.h / 2, Math.max(8 * zoomOf(s), Math.min(r.w, r.h) * 0.18)));
       else ctx.rect(-r.w / 2, -r.h / 2, r.w, r.h);
       fillAndStroke(ctx, s);
       break;
@@ -437,10 +442,10 @@ function layoutText(s) {
 
 const layoutOf = (s) => s.layout || (s.layout = layoutText(s));
 
-function textBox(s) {
+function textBox(s, z = zoomOf(s)) {
   const L = layoutOf(s);
   const pad = padOf(s.size);
-  return { x: s.x - pad, y: s.y - pad, w: L.w + pad * 2, h: L.h + pad * 2 };
+  return { x: s.x - pad * z, y: s.y - pad * z, w: (L.w + pad * 2) * z, h: (L.h + pad * 2) * z };
 }
 
 function drawText(ctx, s) {
@@ -454,8 +459,15 @@ function drawText(ctx, s) {
     ctx.rotate(s.angle);
     ctx.translate(-(b.x + b.w / 2), -(b.y + b.h / 2));
   }
+  const z = zoomOf(s);
+  if (z !== 1) {
+    // Toile zoomée : le bloc garde sa mise en page, agrandie depuis son coin.
+    ctx.translate(s.x, s.y);
+    ctx.scale(z, z);
+    ctx.translate(-s.x, -s.y);
+  }
   if (s.bg === 'soft' || s.bg === 'fill') {
-    const b = textBox(s);
+    const b = textBox(s, 1);
     ctx.globalAlpha = s.bg === 'soft' ? 0.22 : 1;
     ctx.fillStyle = s.color;
     ctx.beginPath();
@@ -781,7 +793,7 @@ function endErase() {
 // Dessine l'élément à part et compte ce qu'il en reste (quelques miettes ne comptent pas).
 function isBlank(s) {
   const b = bboxOf(s);
-  const m = s.tool === 'text' ? s.size * 0.4 + 8 : Math.max(14, s.size * 3.2) + s.size + 4;
+  const m = marginOf(s);
   const w = b.x1 - b.x0 + 2 * m;
   const h = b.y1 - b.y0 + 2 * m;
   const k = Math.min(1, 1600 / Math.max(w, h));
@@ -1176,7 +1188,7 @@ function reshaped(s, M, { k = 1, turn = null } = {}) {
     }
     // Le texte garde son centre : il grandit et tourne autour de lui.
     const nb = textBox(n);
-    const pad = padOf(n.size);
+    const pad = padOf(n.size) * zoomOf(n);
     n.x = c.x - nb.w / 2 + pad;
     n.y = c.y - nb.h / 2 + pad;
     return n;
@@ -1935,7 +1947,7 @@ live.addEventListener('dblclick', (e) => {
 function moveCursor() {
   let d;
   if (eraserShown()) d = eraserRadius() * 2;
-  else d = Math.max(state.size, 6);
+  else d = Math.max(state.size * (onBoard(pointer) ? liveZoom() : 1), 6);
   cursorEl.style.width = `${d}px`;
   cursorEl.style.height = `${d}px`;
   cursorEl.style.transform = `translate(${pointer.x - d / 2}px, ${pointer.y - d / 2}px)`;
@@ -2270,14 +2282,17 @@ function styleEditor() {
   if (!edit) return;
   const t = state.text;
   const pad = padOf(t.size);
+  const z = zoomOf(edit);
   const ink = t.bg === 'fill' ? contrastOf(state.color) : state.color;
   editor.style.font = fontOf(t);
   editor.style.lineHeight = `${lineHeightOf(t.size)}px`;
   editor.style.padding = `${pad}px`;
-  editor.style.left = `${edit.x - pad}px`;
-  editor.style.top = `${edit.y - pad}px`;
+  editor.style.left = `${edit.x - pad * z}px`;
+  editor.style.top = `${edit.y - pad * z}px`;
   // Un texte tourné se modifie tourné (rotation autour du centre, comme sur le canvas).
-  editor.style.transform = edit.angle ? `rotate(${edit.angle}rad)` : '';
+  // Sur une toile zoomée, il grandit depuis son coin haut gauche, comme sur le canvas.
+  const grow = z === 1 ? '' : `translate(${(z - 1) * 50}%, ${(z - 1) * 50}%) `;
+  editor.style.transform = `${grow}${edit.angle ? `rotate(${edit.angle}rad) ` : ''}${z === 1 ? '' : `scale(${z})`}`;
   editor.style.textAlign = t.align;
   editor.style.textDecoration = t.underline ? 'underline' : 'none';
   editor.style.setProperty('--pad', `${pad}px`);
@@ -2330,7 +2345,8 @@ function openEditor(p, index = -1, initial = '') {
     editor.textContent = s.text;
   } else {
     // Le clic tombe au milieu de la première ligne.
-    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, angle: 0, orig: null, index: strokes.length, snap, board: onBoard(p) };
+    const on = onBoard(p);
+    edit = { x: p.x, y: p.y - (lineHeightOf(state.text.size) / 2) * zoomOf({ board: on }), angle: 0, orig: null, index: strokes.length, snap, board: on };
     editor.textContent = initial;
   }
   document.body.classList.add('editing');
@@ -3786,6 +3802,15 @@ window.addEventListener('keydown', (e) => {
       const onScreen = pointer.x >= 0 && pointer.y >= 0 && pointer.x < W && pointer.y < H;
       openEditor(onScreen ? pointer : { x: W / 2 - 120, y: H / 3 }, -1, e.key);
       return;
+    }
+  }
+
+  // ⌘+ ⌘− ⌘0 : zoom de la toile. Une touche AZERTY donne « à » pour 0 : on lit aussi e.code.
+  if (mod && boardOn()) {
+    const dir = key === '+' || key === '=' ? 1 : key === '-' ? -1 : key === '0' || e.code === 'Digit0' || e.code === 'Numpad0' ? 0 : null;
+    if (dir !== null) {
+      e.preventDefault();
+      return dir ? stepZoom(dir) : zoomTo(1);
     }
   }
 

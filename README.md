@@ -61,7 +61,7 @@ Le même tuto, animé, est dans l'app : ouvre FreeBrush et clique sur l'onglet *
 4. **Écris** : `T`, clique, tape, puis `Échap` pour valider.
 5. **Gomme** : `E`. Encore `E` pour choisir entre effacer **la forme entière** ou seulement **au passage**. `⌘Z` annule.
 6. **Déplace** : `⇧` + glisser entoure tes dessins ; glisse-les ensuite, ou tire une poignée pour les agrandir.
-7. **Ouvre une toile** : `B` pose une feuille blanche sur l'écran. Colle une image dessus (`⌘V`) ou glisse-la, puis annote-la. La molette déplace la vue, le dessin reste à sa place.
+7. **Ouvre une toile** : `B` pose une feuille blanche sur l'écran. Colle une image dessus (`⌘V`) ou glisse-la, puis annote-la. La molette déplace la vue, pincer zoome, le dessin reste à sa place.
 8. **Sors** : `Échap`.
 
 ## Les touches

@@ -3,6 +3,7 @@
 // son propre contenu (dessins, textes, images).
 //   · la feuille se déplace par sa barre de titre et se redimensionne par ses bords ;
 //   · la molette déplace la vue : chaque élément reste à sa place sur la toile ;
+//   · pincer, ⌘ + molette ou ⌘+ / ⌘− zooment, autour du pointeur ou du milieu ;
 //   · les images arrivent par glisser-déposer, ⌘V ou le bouton Image.
 // Ses éléments portent `board: true` et sont stockés à leur place actuelle à l'écran, comme
 // les dessins accrochés : on les décale (historique compris) quand la vue ou la feuille
@@ -10,15 +11,20 @@
 // Ce fichier est chargé avant overlay.js : rien ne s'exécute ici avant buildBoard().
 // ---------------------------------------------------------------------------
 const BOARD_HEAD = 38; // hauteur de la barre de titre
-const BOARD_MIN = { w: 260, h: 200 };
+const BOARD_MIN = { w: 300, h: 200 };
 const BOARD_GRID = 24;
+const ZOOM_MIN = 0.1;
+const ZOOM_MAX = 8;
+const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const IMAGE_MAX = 2400; // plus grand côté gardé en mémoire (px)
 
 const board = {
   open: false,
   rect: null, // { x, y, w, h } à l'écran, barre de titre comprise
   grid: { x: 0, y: 0 }, // origine du quadrillage, à l'écran : elle suit le contenu
-  lag: { x: 0, y: 0 }, // défilement déjà affiché, pas encore reporté sur les éléments
+  zoom: 1, // zoom des éléments tels qu'ils sont stockés
+  // Défilement et zoom déjà affichés, pas encore reportés : un point p se voit en p·k + (x, y).
+  lag: { x: 0, y: 0, k: 1 },
   before: null, // cadre d'avant le plein écran
 };
 let boardEl = null; // barre de titre et poignées, au-dessus des calques
@@ -30,7 +36,10 @@ let overBoard = false; // pointeur sur la toile en mode souris
 let boardFrame = 0;
 let boardSettle = null;
 let boardGlide = 0;
+let zoomGoal = 1; // zoom visé par l'animation en cours
+let zoomLabel = null;
 
+const liveZoom = () => board.zoom * board.lag.k;
 const boardOn = () => board.open && mode === 'draw' && !!board.rect;
 const boardArea = () => {
   const r = board.rect;
@@ -60,7 +69,7 @@ function drawBoard() {
   const { lag } = board;
   boardCtx.setTransform(1, 0, 0, 1, 0, 0);
   boardCtx.clearRect(0, 0, w, h);
-  boardCtx.setTransform(dpr, 0, 0, dpr, (lag.x - a.x) * dpr, (lag.y - a.y) * dpr);
+  boardCtx.setTransform(dpr * lag.k, 0, 0, dpr * lag.k, (lag.x - a.x) * dpr, (lag.y - a.y) * dpr);
   for (const s of strokes) {
     if (s.board) drawStroke(boardCtx, s);
   }
@@ -95,30 +104,47 @@ function placeBoard() {
   const put = (el, b) => Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
   put(boardEl, r);
   put(sheetEl, a);
+  // Le quadrillage suit le zoom, en doublant ou divisant son pas pour rester lisible.
+  let step = BOARD_GRID * liveZoom();
+  while (step < 16) step *= 2;
+  while (step > 64) step /= 2;
+  sheetEl.style.backgroundSize = `${step}px ${step}px`;
+  zoomLabel.textContent = `${Math.round(liveZoom() * 100)} %`;
   sheetEl.style.backgroundPosition = `${board.grid.x - a.x}px ${board.grid.y - a.y}px`;
 }
 
 // --- Contenu : décalage et défilement ---
-function shiftBoard(dx, dy) {
-  if (dx || dy) mapPins((s) => (s.board ? translated(s, dx, dy) : s));
+// Toute la géométrie d'un élément passe par p·k + (x, y) ; ses tailles suivent board.zoom.
+function viewed(s, { x, y, k }) {
+  const f = (p) => ({ ...p, x: p.x * k + x, y: p.y * k + y });
+  const n = { ...s };
+  if (s.cuts) n.cuts = s.cuts.map((c) => ({ r: c.r * k, pts: c.pts.map(f) }));
+  if (s.tool === 'text') return Object.assign(n, { x: s.x * k + x, y: s.y * k + y });
+  if (s.points) n.points = s.points.map(f);
+  n.from = f(s.from);
+  n.to = f(s.to);
+  n.outline = outlineOf(n);
+  return n;
 }
 
-// Reporte sur les éléments le défilement affiché. Appelé avant toute autre action.
+// Reporte sur les éléments la vue affichée. Appelé avant toute autre action.
 function settleBoard() {
   clearTimeout(boardSettle);
   boardSettle = null;
-  const { x, y } = board.lag;
-  if (!x && !y) return;
-  board.lag = { x: 0, y: 0 };
-  shiftBoard(x, y);
+  const { lag } = board;
+  if (!lag.x && !lag.y && lag.k === 1) return;
+  board.lag = { x: 0, y: 0, k: 1 };
+  board.zoom *= lag.k;
+  if (Math.abs(board.zoom - 1) < 1e-9) board.zoom = 1;
+  mapPins((s) => (s.board ? viewed(s, lag) : s));
   drawBoard();
 }
 
-function panBoard(dx, dy) {
-  board.lag.x += dx;
-  board.lag.y += dy;
-  board.grid.x += dx;
-  board.grid.y += dy;
+// Agrandit la vue de k depuis le coin de l'écran, puis la décale.
+function moveView(dx, dy, k = 1) {
+  const { lag, grid } = board;
+  board.lag = { x: lag.x * k + dx, y: lag.y * k + dy, k: lag.k * k };
+  board.grid = { x: grid.x * k + dx, y: grid.y * k + dy };
   clearTimeout(boardSettle);
   boardSettle = setTimeout(settleBoard, 120);
   if (boardFrame) return;
@@ -130,47 +156,116 @@ function panBoard(dx, dy) {
     placeBoard();
     drawBoard();
     renderLive();
+    moveCursor();
   });
 }
+
+const clampZoom = (z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+// Zoome de k en gardant sous le point c ce qui y est.
+function zoomAt(c, k) {
+  const f = clampZoom(liveZoom() * k) / liveZoom();
+  if (f !== 1) moveView(c.x * (1 - f), c.y * (1 - f), f);
+}
+
+const boardMid = () => {
+  const a = boardArea();
+  return { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+};
 
 function stopGlide() {
   cancelAnimationFrame(boardGlide);
   boardGlide = 0;
 }
 
-// Ramène le contenu au milieu de la feuille.
+// Amène en douceur le point `from` au milieu de la feuille, au zoom demandé.
+function glideTo(from, zoom) {
+  if (stickyBusy()) return;
+  stopGlide();
+  zoomGoal = clampZoom(zoom);
+  const ratio = zoomGoal / liveZoom();
+  const mid = boardMid();
+  let at = from; // où se trouve ce point à l'écran
+  let [done, scale] = [0, 1];
+  const step = (t) => {
+    const e = 1 - (1 - t) ** 3;
+    const k = t < 1 ? ratio ** e / scale : zoomGoal / liveZoom();
+    const left = done < 1 ? (1 - e) / (1 - done) : 0;
+    const to = { x: mid.x + (at.x - mid.x) * left, y: mid.y + (at.y - mid.y) * left };
+    moveView(to.x - at.x * k, to.y - at.y * k, k);
+    at = to;
+    done = e;
+    scale *= k;
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return step(1);
+  const t0 = performance.now();
+  const frame = (now) => {
+    boardGlide = 0;
+    if (!boardOn() || stickyBusy()) return; // un geste a commencé : la vue ne bouge plus
+    const t = Math.min(1, Math.max(0, now - t0) / 220);
+    step(t);
+    if (t < 1) boardGlide = requestAnimationFrame(frame);
+  };
+  boardGlide = requestAnimationFrame(frame);
+}
+
+const zoomTo = (z) => glideTo(boardMid(), z);
+// Cran suivant, compté depuis le zoom visé : deux appuis rapides font bien deux crans.
+function stepZoom(dir) {
+  const z = boardGlide ? zoomGoal : liveZoom();
+  const next = dir > 0 ? ZOOM_STEPS.find((n) => n > z * 1.01) : [...ZOOM_STEPS].reverse().find((n) => n < z * 0.99);
+  if (next) zoomTo(next);
+}
+
+// Ramène le contenu au milieu de la feuille, en dézoomant s'il n'y tient pas.
 function centerBoard() {
   settleBoard();
   const items = strokes.filter((s) => s.board);
-  if (!items.length || stickyBusy()) return;
-  const boxes = items.map(bboxOf);
+  if (!items.length) return zoomTo(1);
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const s of items) {
+    const o = bboxOf(s);
+    const m = lineWidthOf(s) / 2;
+    b.x0 = Math.min(b.x0, o.x0 - m);
+    b.y0 = Math.min(b.y0, o.y0 - m);
+    b.x1 = Math.max(b.x1, o.x1 + m);
+    b.y1 = Math.max(b.y1, o.y1 + m);
+  }
   const a = boardArea();
-  const mid = (lo, hi) => (Math.min(...boxes.map((b) => b[lo])) + Math.max(...boxes.map((b) => b[hi]))) / 2;
-  const dx = a.x + a.w / 2 - mid('x0', 'x1');
-  const dy = a.y + a.h / 2 - mid('y0', 'y1');
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return panBoard(dx, dy);
-  const t0 = performance.now();
-  let done = 0;
-  const step = (now) => {
-    const t = Math.min(1, Math.max(0, now - t0) / 260);
-    const k = 1 - (1 - t) ** 3;
-    panBoard(dx * (k - done), dy * (k - done));
-    done = k;
-    boardGlide = t < 1 ? requestAnimationFrame(step) : 0;
-  };
-  stopGlide();
-  boardGlide = requestAnimationFrame(step);
+  const fit = Math.min(1, (a.w - 40) / (b.x1 - b.x0), (a.h - 40) / (b.y1 - b.y0));
+  glideTo({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }, board.zoom * fit);
 }
 
 function wheelOnBoard(e) {
   if (!boardOn() || !inArea(board.rect, point(e))) return false;
   e.preventDefault();
-  // Pendant un tracé ou une frappe, la vue ne bouge pas ; le pincement ne fait rien.
-  if (e.ctrlKey || stickyBusy()) return true;
+  // Pendant un tracé ou une frappe, la vue ne bouge pas.
+  if (stickyBusy()) return true;
   stopGlide();
   const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-  panBoard(-e.deltaX * unit, -e.deltaY * unit);
+  if (e.ctrlKey || e.metaKey) {
+    // ⌘ + molette ; un pincement arrive aussi comme ça dans certains moteurs (ctrlKey).
+    const d = Math.max(-40, Math.min(40, e.deltaY * unit));
+    zoomAt(point(e), Math.exp(-d * 0.01));
+  } else {
+    moveView(-e.deltaX * unit, -e.deltaY * unit);
+  }
   return true;
+}
+
+// Pincement au trackpad dans le moteur web de macOS : événements « gesture », où scale est
+// compté depuis le début du geste.
+let pinch = 0;
+function onPinch(e) {
+  if (mode !== 'draw') return;
+  e.preventDefault(); // la page entière ne doit pas zoomer
+  if (e.type === 'gesturestart') {
+    pinch = boardOn() && inArea(board.rect, point(e)) ? 1 : 0;
+    stopGlide();
+  } else if (pinch && !stickyBusy()) {
+    zoomAt(point(e), e.scale / pinch);
+    pinch = e.scale;
+  }
+  if (e.type === 'gestureend') pinch = 0;
 }
 
 // --- Cadre de la feuille ---
@@ -363,7 +458,7 @@ async function addImages(files, p = null) {
   const a = boardArea();
   const c = p && inArea(a, p) ? p : { x: a.x + a.w / 2, y: a.y + a.h / 2 };
   const items = ready.map(({ img, w, h }, i) => {
-    const k = Math.min(1, (a.w * 0.8) / w, (a.h * 0.8) / h);
+    const k = Math.min(board.zoom, (a.w * 0.8) / w, (a.h * 0.8) / h);
     const x = c.x + i * 24 - (w * k) / 2;
     const y = c.y + i * 24 - (h * k) / 2;
     const s = { id: newId(), tool: 'image', board: true, img, color: '#000000', size: 0, from: { x, y }, to: { x: x + w * k, y: y + h * k } };
@@ -393,8 +488,6 @@ function buildBoard() {
   boardBtn = $('#board-btn');
   boardBtn.innerHTML = ICONS.board;
   boardBtn.addEventListener('click', toggleBoard);
-  sheetEl.style.backgroundSize = `${BOARD_GRID}px ${BOARD_GRID}px`;
-
   const head = $('#board-head');
   dragBoard(head, '');
   head.addEventListener('dblclick', (e) => e.target.closest('button') || zoomBoard());
@@ -420,7 +513,11 @@ function buildBoard() {
   });
   file.addEventListener('cancel', endPicking);
   window.addEventListener('focus', endPicking);
+  zoomLabel = button('bzoom', '100 %', `Revenir à 100 % (${MOD}0)`, () => zoomTo(1));
   $('#board-tools').append(
+    button('tbtn', ICONS.minus, `Dézoomer (${MOD}−)`, () => stepZoom(-1)),
+    zoomLabel,
+    button('tbtn', ICONS.plus, `Zoomer (${MOD}+)`, () => stepZoom(1)),
     button('tbtn', ICONS.image, 'Ajouter une image', pick),
     button('tbtn', ICONS.focus, 'Recentrer la vue sur le contenu', centerBoard),
     button('tbtn', ICONS.x, 'Masquer la toile (B) : son contenu est gardé', () => showBoard(false))
@@ -429,6 +526,7 @@ function buildBoard() {
   // Le défilement en attente est reporté avant que quoi que ce soit lise les éléments.
   for (const ev of ['pointerdown', 'pointermove', 'keydown', 'dblclick', 'click']) window.addEventListener(ev, settleBoard, true);
   boardEl.addEventListener('wheel', wheelOnBoard, { passive: false });
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) window.addEventListener(ev, onPinch, { passive: false });
   window.addEventListener('resize', refitBoard);
 
   // Mode souris : la toile entière reprend les clics (voir bridge.js).

@@ -1339,6 +1339,23 @@ body.moving-board * {
   width: 16px;
   height: 16px;
 }
+#board-head .bzoom {
+  min-width: 48px;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+#board-head .bzoom:hover {
+  background: #e7eaee;
+  color: #111827;
+}
 /* Bords : une bande fine, surtout à l'extérieur pour ne pas mordre sur le dessin. */
 .bedge {
   position: absolute;

@@ -69,7 +69,7 @@
     {
       title: 'Ouvre une toile',
       text: () =>
-        `${k('B')} pose une feuille blanche sur l’écran. Glisse ou colle une image dessus et annote-la ; la molette déplace la vue, tout reste à sa place. Encore ${k('B')} la masque sans rien perdre.`,
+        `${k('B')} pose une feuille blanche sur l’écran. Glisse ou colle une image dessus et annote-la ; la molette déplace la vue, pincer zoome. Encore ${k('B')} la masque sans rien perdre.`,
       art: scene(`<g class="t-sheet"><rect class="t-paper" x="236" y="54" width="172" height="104" rx="6"/><path class="t-paper-head" d="M236 68h172"/><g class="t-drop"><rect x="262" y="80" width="84" height="58" rx="3"/><path d="M262 130l24-24 18 16 14-12 28 24"/><circle cx="326" cy="95" r="5"/></g>${draw('M390 92 342 104', 'd2')}${draw('M354 94 342 104 356 111', 'd3 quick')}</g>`),
     },
     {
