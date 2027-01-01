@@ -70,6 +70,25 @@
           </div>
         </div>
 
+        <div class="group-title">Langue</div>
+        <div class="card">
+          <div class="row">
+            <div class="row-text">
+              <div class="label">Langue de l’app</div>
+              <div class="desc">Change tout de suite, jusque dans la barre d’outils et les menus.</div>
+            </div>
+            <select class="select" id="language" aria-label="Langue de l’app">
+              <option value="system">Celle du système</option>
+              <option class="notranslate" value="en" lang="en">English</option>
+              <option class="notranslate" value="es" lang="es">Español</option>
+              <option class="notranslate" value="de" lang="de">Deutsch</option>
+              <option class="notranslate" value="fr" lang="fr">Français</option>
+              <option class="notranslate" value="it" lang="it">Italiano</option>
+              <option class="notranslate" value="pt" lang="pt">Português</option>
+            </select>
+          </div>
+        </div>
+
         <div class="group-title">Terminal</div>
         <div class="card">
           <div class="row">
@@ -131,7 +150,7 @@
               <div class="label">Palette des touches 1 à 8</div>
               <div class="desc">Modifiée depuis la palette du mode dessin (clic droit sur une case).</div>
             </div>
-            <button class="btn" id="palette-reset">Rétablir</button>
+            <button class="btn" id="palette-reset" data-i18n="Rétablir la palette">Rétablir</button>
           </div>
           <div class="row">
             <div class="row-text">
@@ -343,7 +362,7 @@
           <div class="row">
             <div class="row-text">
               <div class="label">Réglages enregistrés dans</div>
-              <div class="desc mono" id="settings-path"></div>
+              <div class="desc mono notranslate" id="settings-path"></div>
             </div>
           </div>
         </div>
@@ -351,6 +370,7 @@
     </main>
 
     <script src="../shared/bridge.js"></script>
+    <script src="../shared/i18n.js"></script>
     <script src="../shared/icons.js"></script>
     <script src="../shared/colors.js"></script>
     <script src="../shared/fonts.js"></script>

@@ -11,6 +11,8 @@ pub fn defaults() -> Settings {
         "shortcut": "Control+Shift+D",
         "keepDrawings": false,
         "theme": "system",
+        // Langue de l'app : « system », ou fr, en, es, de, it, pt.
+        "language": "system",
         "toolbarPosition": "bottom",
         // Barre glissée à la main : centre en fraction de l'écran ({ x, y }), sinon null.
         "toolbarSpot": null,

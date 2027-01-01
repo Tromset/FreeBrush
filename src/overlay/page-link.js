@@ -243,7 +243,7 @@ function pageHint(win, why) {
   const id = `${win.bundle} ${why}`;
   if (mode !== 'draw' || link.hinted.has(id)) return;
   link.hinted.add(id);
-  const name = escapeHtml(win.app);
+  const name = `<span class="notranslate">${escapeHtml(win.app)}</span>`;
   const how =
     why === 'denied'
       ? `Pour coller les dessins dans la page : <b>Réglages Système → Confidentialité → Automatisation → FreeBrush</b>, coche ${name}`
@@ -264,7 +264,7 @@ function pageAccess(win) {
       if (access !== 'ask') return access;
       const tool = state.tool;
       if (mode === 'draw' && tool !== 'mouse') setState({ tool: 'mouse' }, { persist: false });
-      hint(`Accepte la demande de macOS : FreeBrush pose alors les dessins dans la page de <b>${escapeHtml(win.app)}</b>`, 60000);
+      hint(`Accepte la demande de macOS : FreeBrush pose alors les dessins dans la page de <b class="notranslate">${escapeHtml(win.app)}</b>`, 60000);
       access = await api.pageAccess(win.bundle, true);
       hintEl.classList.remove('show');
       if (mode === 'draw' && state.tool === 'mouse' && tool !== 'mouse') setState({ tool }, { persist: false });

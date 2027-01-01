@@ -2479,6 +2479,7 @@ function fontItem(id) {
   b.className = 'fitem';
   b.dataset.font = id;
   b.textContent = FONTS.labelOf(id);
+  b.classList.toggle('notranslate', FONTS.isLocal(id));
   b.style.fontFamily = FONTS.stackOf(id);
   b.addEventListener('click', () => {
     setText({ font: id });
@@ -2490,7 +2491,7 @@ function fontItem(id) {
 
 function renderFontList() {
   const q = fontSearch.value.trim().toLowerCase();
-  const match = (id) => !q || FONTS.labelOf(id).toLowerCase().includes(q);
+  const match = (id) => !q || window.FB_I18N.t(FONTS.labelOf(id)).toLowerCase().includes(q);
   const presets = FONTS.PRESETS.map((f) => f.id).filter(match);
   const locals = localFonts.map(FONTS.localId).filter(match);
   fontList.replaceChildren();
@@ -2604,6 +2605,7 @@ function updateTextBar() {
   const t = state.text;
   const name = $('#font-name');
   name.textContent = FONTS.labelOf(t.font);
+  name.classList.toggle('notranslate', FONTS.isLocal(t.font));
   name.style.fontFamily = FONTS.stackOf(t.font);
   if (document.activeElement !== tsize) tsize.value = t.size;
   for (const b of document.querySelectorAll('[data-tstyle]')) b.classList.toggle('active', !!t[b.dataset.tstyle]);
@@ -3403,7 +3405,7 @@ async function resolvePin(id, c) {
   console.log(`[FreeBrush] Sticky : accroché à ${win.app} « ${normTitle(win.title)} » (fenêtre ${win.id}).`);
   if (!pinnedBefore) {
     pinnedBefore = true;
-    toast(`Accroché à <kbd>${escapeHtml(win.app || 'la fenêtre')}</kbd>`, 1600);
+    toast(win.app ? `Accroché à <kbd class="notranslate">${escapeHtml(win.app)}</kbd>` : 'Accroché à la fenêtre', 1600);
   }
   if (win.browser) return adoptByPage(id, win);
   askCapture();

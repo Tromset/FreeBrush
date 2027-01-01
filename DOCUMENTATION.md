@@ -147,6 +147,12 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `C`             | tout effacer                            |
 | `Échap`         | désélectionner, sinon quitter le mode dessin |
 
+## Langue
+
+**Réglages → Général → Langue** : celle du système (par défaut), ou français, anglais, espagnol, allemand, italien, portugais. Le changement est immédiat dans la fenêtre, la barre d'outils et les menus, sans toucher aux dessins. Si aucune langue du système n'est traduite, l'app s'affiche en anglais.
+
+Le français des sources sert de clé dans `src/lang/*.json` (règles en tête de `src/shared/i18n.js`). Quand un texte de l'app change, mets à jour sa clé dans les cinq fichiers : sans elle, il reste en français. `npm test` vérifie que les fichiers ont les mêmes clés. La question de macOS sur le contrôle du navigateur (`src-tauri/Info.plist`) et la commande `freebrush` restent en français.
+
 ## Tablette graphique
 
 FreeBrush reconnaît les tablettes à stylet (Wacom, Huion, XP-Pen, un iPad en Sidecar…) dès que leur pilote est installé. Rien à brancher dans l'app : le stylet dessine, et le premier passage du stylet est signalé dans **Réglages → Dessin → Tablette graphique**.
@@ -327,6 +333,8 @@ src-tauri/            cœur de l'app en Rust (Tauri) : raccourci global, overlay
 src-tauri/src/macos.rs  mode sticky : liste des fenêtres et capture réduite (CoreGraphics), stylet des tablettes, écran sous le pointeur (NSScreen), pipette (NSColorSampler)
 src-tauri/src/update.rs  mise à jour depuis l'app (dernière Release GitHub)
 src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
+src/shared/i18n.js    langues de l'app : traduit les pages, en direct
+src/lang/*.json       { « texte français de l'app » : « traduction » }, lus aussi par le cœur (src-tauri/src/i18n.rs)
 src/overlay/          calque transparent plein écran + barre d'outils
 src-tauri/src/pages.rs  mode sticky : exécute le module dans l'onglet affiché (AppleScript)
 src/overlay/page-module.js  mode sticky : module posé dans la page, qui y dessine
