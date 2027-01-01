@@ -136,7 +136,7 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `R` / `O`       | rectangle / ellipse                     |
 | `S`             | mode **sticky** (voir plus bas)         |
 | `T`             | texte (voir plus bas)                   |
-| `E`             | gomme (efface trait par trait)          |
+| `E`             | gomme ; encore `E` : change de mode (voir plus bas) |
 | `1` à `8`       | couleurs de la palette                  |
 | `K`             | palette de couleurs (voir plus bas)     |
 | `[` / `]`       | épaisseur                               |
@@ -195,6 +195,17 @@ Toutes les formes tiennent dans un seul bouton de la barre, le signet **Formes**
 | Épaisseur    | 2 à 18 px                                                               |
 
 Un aperçu en haut du panneau montre la forme avec la couleur, l'opacité et l'épaisseur actuelles. Avec une sélection, le panneau change les formes choisies : un rectangle devient une étoile, une flèche une ligne, un trait passe en pointillés, en une seule étape d'annulation. Le style est mémorisé. `⇧` pendant le tracé donne toujours un carré, un cercle ou un angle de 15°.
+
+## Gomme
+
+Le bouton gomme de la barre ouvre un petit panneau à deux choix, aussi dans **Réglages → Dessin → Gomme** :
+
+| Mode          | Effet                                                              |
+| ------------- | ------------------------------------------------------------------ |
+| Forme entière | un passage retire toute la forme (par défaut)                      |
+| Au passage    | n'efface que l'endroit où la gomme passe, sur tous les éléments : traits, formes, textes |
+
+`E` prend la gomme, encore `E` change de mode. Son diamètre suit l'épaisseur. En mode « au passage », ce qui reste forme toujours un seul élément : il se déplace, pivote et s'agrandit avec ses trous, et disparaît quand il n'en reste rien. Modifier un texte percé le remet entier. Un geste s'annule d'un `⌘Z`. Le choix est mémorisé et vaut aussi pour le bout gomme d'un stylet.
 
 ## Mode sticky
 
@@ -308,6 +319,7 @@ src/overlay/page-module.js  mode sticky : module posé dans la page, qui y dessi
 src/overlay/page-link.js  mode sticky : lien entre le calque et ce module
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
 src/settings/         fenêtre de réglages
+src/settings/tutorial.js  onglet Tuto : étapes et scènes animées (tutorial.css)
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)
 src/shared/colors.js  couleurs : conversions, harmonies, palette par défaut
 src/shared/theme.css  jetons de couleur (structure de Handy, DA bleue)

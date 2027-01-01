@@ -103,6 +103,102 @@ body {
   height: 20px;
 }
 
+/* Livre de Général : la couverture se replie pendant que les pages s'écartent ; il se
+   referme quand on quitte l'onglet. */
+.book-shut,
+.book-open,
+.book-left,
+.book-right {
+  transform-origin: 12px 12px;
+  transition:
+    transform 420ms var(--ease-pop),
+    opacity 140ms ease;
+}
+.book-open {
+  opacity: 0;
+}
+.book-left,
+.book-right {
+  transform: scaleX(0.1);
+}
+.nav button.active .book-shut {
+  opacity: 0;
+  transform: scaleX(0.3);
+  animation: book-shut 420ms var(--ease-pop);
+}
+.nav button.active .book-open {
+  opacity: 1;
+}
+.nav button.active .book-left,
+.nav button.active .book-right {
+  transform: none;
+  animation: book-open 420ms var(--ease-pop);
+}
+@keyframes book-shut {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes book-open {
+  from {
+    transform: scaleX(0.1);
+  }
+}
+
+/* Les autres icônes réagissent à l'ouverture de leur onglet. */
+.nav button.active [data-icon='school'] svg {
+  animation: icon-hop 420ms var(--ease-pop);
+}
+.nav button.active [data-icon='palette'] svg {
+  animation: icon-turn 480ms var(--ease-pop);
+}
+.nav button.active [data-icon='keyboard'] svg {
+  animation: icon-press 320ms ease-out;
+}
+.nav button.active [data-icon='info'] svg {
+  animation: icon-pop 360ms var(--ease-pop);
+}
+@keyframes icon-hop {
+  40% {
+    transform: translateY(-4px) rotate(-8deg);
+  }
+}
+@keyframes icon-turn {
+  from {
+    transform: rotate(-90deg);
+  }
+}
+@keyframes icon-press {
+  40% {
+    transform: translateY(2px) scale(0.92);
+  }
+}
+@keyframes icon-pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+
+/* À l'ouverture de la fenêtre, le logo se pose. */
+.brand {
+  animation: brand-in 480ms var(--ease-pop);
+}
+@keyframes brand-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(-3deg);
+  }
+}
+.brand .logo,
+#about-logo .logo {
+  transition: transform 260ms var(--ease-pop);
+}
+.brand:hover .logo,
+.about-hero:hover .logo {
+  transform: rotate(-10deg) scale(1.08);
+}
+
 /* Pastille glissante : placée par settings.js. */
 .pill {
   position: absolute;
@@ -144,24 +240,32 @@ section {
   display: none;
   max-width: 600px;
   margin: 0 auto;
-  animation: enter-below 200ms ease-out;
 }
 section.active {
   display: block;
 }
-section.from-above {
+/* Les blocs de la section arrivent l'un après l'autre. */
+section > * {
+  animation: enter-below 320ms var(--ease-pop) backwards;
+}
+section.from-above > * {
   animation-name: enter-above;
 }
+section > :nth-child(2) { animation-delay: 30ms; }
+section > :nth-child(3) { animation-delay: 60ms; }
+section > :nth-child(4) { animation-delay: 90ms; }
+section > :nth-child(5) { animation-delay: 120ms; }
+section > :nth-child(n + 6) { animation-delay: 150ms; }
 @keyframes enter-below {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px);
   }
 }
 @keyframes enter-above {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-12px);
   }
 }
 @keyframes appear {
@@ -408,6 +512,13 @@ code {
   background: var(--c);
   box-shadow: inset 0 0 0 1px var(--color-line-strong);
 }
+.swatches button i {
+  transition: transform 220ms var(--ease-pop);
+}
+.swatches button:hover i,
+.swatches button.active i {
+  transform: scale(1.14);
+}
 .swatches button.active {
   box-shadow: 0 0 0 2px var(--color-logo-primary);
 }
@@ -644,13 +755,32 @@ input[type="range"]:active::-webkit-slider-thumb {
   input[type="range"]::-webkit-slider-thumb {
     transition: none;
   }
-  section,
-  section.from-above,
+  section > *,
+  section.from-above > *,
   .error-row {
     animation-name: appear;
+    animation-delay: 0ms;
   }
-  .nav-dot {
+  .nav-dot,
+  .brand,
+  .nav button.active .book-shut,
+  .nav button.active .book-left,
+  .nav button.active .book-right,
+  .nav button.active [data-icon] svg {
     animation: none;
+  }
+  .book-shut,
+  .book-open,
+  .book-left,
+  .book-right,
+  .brand .logo,
+  #about-logo .logo,
+  .swatches button i {
+    transition: none;
+  }
+  .brand:hover .logo,
+  .about-hero:hover .logo {
+    transform: none;
   }
   .nav button:active,
   .btn:not(:disabled):active,

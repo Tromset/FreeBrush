@@ -229,7 +229,8 @@ body.moving-bar .grip {
   transition: transform 220ms var(--ease-pop);
 }
 #tools > .tbtn.active,
-#shape-btn.active {
+#shape-btn.active,
+#eraser-btn.active {
   background: transparent;
   /* L'icône fonce quand la pastille arrive. */
   transition:
@@ -1120,6 +1121,67 @@ body.drawing.mouse-tool #frame {
   font-family: var(--font-ui);
 }
 
+/* ---------------- Signet Gomme ---------------- */
+.epop {
+  --w: 300px;
+  gap: 10px;
+}
+.ep-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.ep-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 10px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--s-hair);
+  box-shadow: inset 0 0 0 1px transparent;
+  color: var(--s-muted);
+  font-size: var(--text-tag);
+  line-height: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    box-shadow 160ms ease,
+    transform 100ms ease-out;
+}
+.ep-mode b {
+  margin: 4px 0 2px;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+  line-height: 18px;
+}
+.ep-mode svg {
+  width: 100%;
+  height: 44px;
+  fill: none;
+  stroke: var(--s-accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.ep-mode svg .gone {
+  opacity: 0.35;
+  stroke-dasharray: 1 7;
+}
+.ep-mode svg circle {
+  stroke: var(--s-muted);
+  stroke-width: 1.5;
+}
+.ep-mode.active {
+  box-shadow: inset 0 0 0 2px var(--s-accent);
+}
+.ep-mode:active {
+  transform: scale(0.97);
+}
+.epop .cp-note kbd {
+  font-family: var(--font-ui);
+}
+
 /* ---------------- Mode sticky (case à cocher en forme d'éclaboussure) ---------------- */
 .stickybtn {
   position: relative;
@@ -1182,6 +1244,7 @@ body.drawing.mouse-tool #frame {
   .sx,
   .fbtn,
   .cp-segbtn,
+  .ep-mode,
   .cp-link,
   .cp-knob,
   .stickybtn .scheck::after {
@@ -1193,6 +1256,7 @@ body.drawing.mouse-tool #frame {
   .sx:active,
   .fbtn:active,
   .cp-segbtn:active,
+  .ep-mode:active,
   .cp-link:active {
     transform: none;
   }

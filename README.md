@@ -51,16 +51,26 @@ FreeBrush n'est pas dans le dossier Applications : refais l'étape 2, puis relan
 
 </details>
 
-## Dessiner
+## Tuto : tes premières minutes
 
-Appuie sur **`⌃` `⇧` `D`** (Control + Maj + D) et dessine. **`Échap`** pour sortir.
+Le même tuto, animé, est dans l'app : ouvre FreeBrush et clique sur l'onglet **Tuto**.
+
+1. **Ouvre le mode dessin** : appuie sur `⌃` `⇧` `D` (Control + Maj + D). Un liseré bleu et la barre d'outils apparaissent.
+2. **Dessine** : `P` pour le stylo, `F` pour les formes. Garde `⇧` appuyée pour un trait droit, un carré ou un cercle.
+3. **Change de couleur** : touches `1` à `8`, ou `K` pour toute la palette. `[` et `]` règlent l'épaisseur.
+4. **Écris** : `T`, clique, tape, puis `Échap` pour valider.
+5. **Gomme** : `E`. Encore `E` pour choisir entre effacer **la forme entière** ou seulement **au passage**. `⌘Z` annule.
+6. **Déplace** : `⇧` + glisser entoure tes dessins ; glisse-les ensuite, ou tire une poignée pour les agrandir.
+7. **Sors** : `Échap`.
+
+## Les touches
 
 | Touche | Outil                                     |
 | ------ | ----------------------------------------- |
 | `P`    | stylo                                     |
 | `F`    | formes                                    |
 | `T`    | texte                                     |
-| `E`    | gomme                                     |
+| `E`    | gomme (encore `E` : change de mode)       |
 | `K`    | couleurs                                  |
 | `S`    | sticky : le dessin colle à la fenêtre     |
 | `M`    | souris : cliquer sans quitter le dessin   |
