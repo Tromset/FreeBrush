@@ -20,6 +20,8 @@ window.FB_ICONS = (() => {
     shapes: svg('<path d="M8.3 10a.7.7 0 0 1-.63-1.08L11.4 3a.7.7 0 0 1 1.2-.04L16.3 8.9a.7.7 0 0 1-.57 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>'),
     // Éclaboussure de peinture : le mode sticky (les dessins collent à la fenêtre).
     board: svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8.5h18"/><path d="M7 16.5c1.6-3 3-3 4.2-1.2s2.6 1.6 5.8-1.8"/>'),
+    moon: svg('<path d="M12 3a6.4 6.4 0 0 0 9 9 9 9 0 1 1-9-9z"/>'),
+    sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
     image: svg('<rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15.5-4-4L6 21"/>'),
     focus: svg('<path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="2.5"/>'),
     splash: svg('<path d="M12.2 5.2c1 0 1.3 2 2.3 2.4 1 .4 2.4-1.1 3.2-.4.8.7-.5 2.4-.2 3.4.3 1 2.3 1.3 2.2 2.4-.1 1.1-2.2 1-2.8 1.9-.6.9.3 2.8-.7 3.4-1 .6-2.3-1.1-3.4-1.1-1.2 0-2.2 1.7-3.3 1.2-1.1-.5-.4-2.5-1.1-3.3-.7-.8-2.8-.6-3-1.7-.2-1.1 1.8-1.6 2-2.6.2-1-1.3-2.5-.6-3.3.8-.8 2.3.5 3.3 0 1-.5 1.1-2.3 2.1-2.3z"/><circle cx="4.2" cy="6.4" r=".9"/><circle cx="4.6" cy="19.4" r="1.4"/><circle cx="20.2" cy="20.2" r=".8"/>'),
@@ -49,20 +51,21 @@ window.FB_ICONS = (() => {
 })();
 
 // Logo : le coup de peinture en « f » de l'icône (même tracé que scripts/make-icon.js),
-// en bleu ciel au contour marine. La barre repasse par-dessus la hampe.
+// en blanc au contour marine : il se lit sur fond clair comme sur fond sombre. La barre repasse par-dessus la hampe.
 window.FB_LOGO = (size = 28) => {
+  const edge = 'var(--color-logo-stroke)';
   const stem = 'M46.5 16.5C40 11.5 34.5 14.5 33 23.5 31 35.5 30.5 50 21.5 50';
   const loop = 'C12.5 50 12.5 38 25.3 34.4';
   const bar = 'C34 32 42 33.5 49.5 30.2';
   const line = (d, color, width, cap = 'round') =>
-    `<path d="${d}" stroke="var(--color-logo-${color})" stroke-width="${width}" stroke-linecap="${cap}"/>`;
+    `<path d="${d}" stroke="${color}" stroke-width="${width}" stroke-linecap="${cap}"/>`;
   return `
 <svg width="${size}" height="${size}" viewBox="8 8 48 48" aria-hidden="true" class="logo">
   <g fill="none" stroke-linejoin="round">
-    ${line(stem + loop + bar, 'stroke', 12)}
-    ${line(stem, 'primary', 7.6)}
-    ${line(`M15.2 43.5C15.7 40.1 18.9 36.2 25.3 34.4${bar}`, 'stroke', 12, 'butt')}
-    ${line(`M21.5 50${loop}${bar}`, 'primary', 7.6)}
+    ${line(stem + loop + bar, edge, 12)}
+    ${line(stem, '#fff', 7.6)}
+    ${line(`M15.2 43.5C15.7 40.1 18.9 36.2 25.3 34.4${bar}`, edge, 12, 'butt')}
+    ${line(`M21.5 50${loop}${bar}`, '#fff', 7.6)}
   </g>
 </svg>`;
 };

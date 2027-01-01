@@ -50,7 +50,7 @@ if (!reduced) {
     },
     { rootMargin: '0px 0px -8% 0px' },
   );
-  for (const n of $$('.head > *, .key, .dmg, .how h2, .steps li, .how details, .end h2')) {
+  for (const n of $$('.head > *, .key, .dmg, .how h2, .steps li, .how details, .say > *, .page, .end h2')) {
     n.classList.add('wait');
     io.observe(n);
   }
@@ -325,20 +325,51 @@ const TOOLS = {
   },
   e: {
     name: 'Gomme',
-    text: 'Elle retire un trait entier d’un seul passage.',
+    text: 'Un trait entier d’un coup, ou seulement là où elle passe.',
     play: () => {
       const cols = [BLUE, RED, ORANGE, GREEN, BLUE, RED];
+      // À gauche, chaque trait part en entier ; à droite, la gomme perce son chemin.
+      const mask = el('mask', { id: 'rub', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: 1000, height: 300 });
+      el('rect', { width: 1000, height: 300, fill: '#fff' }, mask);
+      const path = el('rect', { x: 530, y: 120, width: 430, height: 60, rx: 30, fill: '#000' }, mask);
+      const part = el('g', { mask: 'url(#rub)' });
       const traits = cols.map((c, i) => {
         const x = 110 + i * 150;
-        return trace(`M${x} 230C${x + 10} 170 ${x + 20} 120 ${x + 60} 70`, c, i * 60, 350, 12);
+        return trace(`M${x} 230C${x + 10} 170 ${x + 20} 120 ${x + 60} 70`, c, i * 60, 350, 12, i < 3 ? ink : part);
       });
       const ring = el('circle', { cx: 0, cy: 150, r: 30, stroke: 'currentColor', 'stroke-width': 3 });
-      move(ring, [{ transform: 'translateX(20px)', opacity: 0 }, { transform: 'translateX(60px)', opacity: 1, offset: 0.08 }, { transform: 'translateX(760px)', opacity: 1, offset: 0.9 }, { transform: 'translateX(790px)', opacity: 0 }], { delay: 900, duration: 1500, easing: 'linear' });
-      traits.slice(0, 5).forEach((t, i) => {
+      move(ring, [{ transform: 'translateX(20px)', opacity: 0 }, { transform: 'translateX(60px)', opacity: 1, offset: 0.08 }, { transform: 'translateX(930px)', opacity: 1, offset: 0.94 }, { transform: 'translateX(950px)', opacity: 0 }], { delay: 900, duration: 1500, easing: 'linear' });
+      path.style.transformOrigin = '530px 150px';
+      move(path, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { delay: 1660, duration: 660, easing: 'linear' });
+      traits.slice(0, 3).forEach((t, i) => {
         t.style.transformBox = 'fill-box';
         t.style.transformOrigin = 'center';
-        move(t, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.86)' }], { delay: 1060 + i * 255, duration: 220 });
+        move(t, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.86)' }], { delay: 1060 + i * 220, duration: 220 });
       });
+    },
+  },
+  b: {
+    name: 'Toile',
+    text: 'Une feuille claire ou sombre, avec tes images. Elle défile et zoome sans fin.',
+    play: () => {
+      const line = { stroke: 'currentColor', 'stroke-opacity': 0.45, 'stroke-width': 3 };
+      const clip = el('clipPath', { id: 'leaf' });
+      el('rect', { x: 180, y: 66, width: 640, height: 208 }, clip);
+      const board = el('g', {});
+      el('rect', { x: 180, y: 24, width: 640, height: 250, rx: 14, ...line }, board);
+      el('path', { d: 'M180 66h640', ...line }, board);
+      el('path', { d: 'M748 45h20M784 35l20 20M804 35l-20 20', ...line }, board);
+      const view = el('g', {}, el('g', { 'clip-path': 'url(#leaf)' }, board));
+      const photo = el('g', {}, view);
+      el('rect', { x: 260, y: 104, width: 210, height: 136, rx: 8, fill: '#8db9ff' }, photo);
+      el('path', { d: 'M260 232l58-62 36 34 44-58 72 80v6a8 8 0 0 1-8 8H268a8 8 0 0 1-8-8z', fill: '#1c2a48' }, photo);
+      el('circle', { cx: 430, cy: 138, r: 13, fill: '#fff' }, photo);
+      board.style.transformBox = photo.style.transformBox = 'fill-box';
+      board.style.transformOrigin = photo.style.transformOrigin = 'center';
+      move(board, [{ opacity: 0, transform: 'translateY(16px) scale(0.95)' }, { opacity: 1, transform: 'none' }], { duration: 450 });
+      move(photo, [{ opacity: 0, transform: 'scale(0.8)' }, { opacity: 1, transform: 'none' }], { delay: 420, duration: 420 });
+      trace('M640 120C580 104 520 108 478 128M500 108l-24 21 31 8', RED, 900, 600, 8, view);
+      move(view, [{ transform: 'none' }, { transform: 'translate(-70px, 24px)', offset: 0.45 }, { transform: 'translate(90px, -14px)' }], { delay: 1650, duration: 1700, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' });
     },
   },
   k: {
@@ -368,6 +399,7 @@ function playTool(k) {
   const order = Object.keys(TOOLS);
   const side = Math.sign(order.indexOf(k) - order.indexOf(current));
   current = k;
+  keysStarted = true;
   if (!reduced && side) {
     $('#tool').animate([{ opacity: 0, transform: `translateX(${side * 16}px)` }, { opacity: 1, transform: 'none' }], { duration: 280, easing: OUT });
   }
@@ -398,6 +430,36 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => keyOf(e)?.classList.remove('down'));
 window.addEventListener('blur', () => $$('.key.down').forEach((k) => k.classList.remove('down')));
+
+// ---------------------------------------------------------------------------
+// Toile : claire ou sombre d'un clic, et un raccourci vers sa scène dans la démo.
+// ---------------------------------------------------------------------------
+const lamp = $('#lamp');
+function setLamp(dark) {
+  $('#page').classList.toggle('dark', dark);
+  lamp.setAttribute('aria-pressed', String(dark));
+  lamp.title = dark ? 'Toile claire' : 'Toile sombre';
+}
+let lampUsed = false;
+lamp.addEventListener('click', () => {
+  lampUsed = true;
+  setLamp(lamp.getAttribute('aria-pressed') !== 'true');
+});
+let pageTimer = 0;
+watch($('#page'), 0.5, (visible) => {
+  clearTimeout(pageTimer);
+  if (!visible) return;
+  $('#page').classList.add('drawn');
+  // Une fois dessinée, la feuille passe d'elle-même en sombre, si personne n'y a touché.
+  if (!lampUsed) pageTimer = setTimeout(() => lampUsed || ((lampUsed = true), setLamp(true)), 3400);
+});
+if (window.FB_DEMO) {
+  $('#see').hidden = false;
+  $('#see').addEventListener('click', () => {
+    $('#demo').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    window.FB_DEMO.play('toile');
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Installer : l'icône glisse dans Applications, en boucle tant que c'est à l'écran.

@@ -326,7 +326,7 @@ const KEYS = [
   ['rect', 'Rectangle', ['R']],
   ['ellipse', 'Ellipse', ['O']],
   ['splash', 'Mode sticky : les dessins collent à la fenêtre et à sa page', ['S']],
-  ['board', 'Toile blanche : dessiner sur une feuille, avec des images', ['B']],
+  ['board', 'Toile : dessiner sur une feuille, avec des images', ['B']],
   ['board', 'Toile : zoomer, dézoomer', [MOD, '+', '−']],
   ['board', 'Toile : revenir à 100 %', [MOD, '0']],
   ['text', 'Texte : clique ou tape pour écrire', ['T']],

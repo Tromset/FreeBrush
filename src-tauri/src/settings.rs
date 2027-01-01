@@ -23,6 +23,8 @@ pub fn defaults() -> Settings {
         "size": 6,
         // Gomme : « object » retire la forme entière, « partial » seulement là où elle passe.
         "eraserMode": "object",
+        // Toile : feuille claire (« light ») ou sombre (« dark »).
+        "boardTheme": "light",
         "showHints": true,
         // Mode sticky : chaque dessin s'accroche à la fenêtre sous lui et suit son défilement.
         "sticky": false,
