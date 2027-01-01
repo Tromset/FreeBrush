@@ -1048,3 +1048,8 @@ footer {
     transition: none !important;
   }
 }
+
+/* Badge « Powered by Netlify », ajouté à la page par l'hébergeur. */
+iframe#nl-badge-frame {
+  display: none !important;
+}
