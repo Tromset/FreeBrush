@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:"
     />
     <title>FreeBrush — overlay</title>
     <link rel="stylesheet" href="../shared/theme.css" />
@@ -12,8 +12,19 @@
   </head>
   <body>
     <canvas id="base"></canvas>
+    <div id="board-sheet" class="blank" hidden>
+      <canvas id="board-canvas"></canvas>
+      <p>Dessine ici, ou ajoute une image : glisse-la, colle-la (<kbd>⌘V</kbd>) ou clique sur le bouton Image.<br />Pour l’attraper dans le Finder, prends d’abord la souris avec <kbd>M</kbd>.</p>
+    </div>
     <canvas id="live"></canvas>
     <div id="frame"></div>
+    <div id="board" role="group" aria-label="Toile" hidden>
+      <div id="board-head" title="Glisser pour déplacer · double-clic : plein écran">
+        <span class="bhead-title">Toile</span>
+        <div class="group" id="board-tools"></div>
+      </div>
+      <input id="board-file" type="file" accept="image/*" multiple hidden />
+    </div>
     <div id="cursor"></div>
     <div id="text-editor" contenteditable="plaintext-only" spellcheck="false" data-placeholder="Tape ton texte…" hidden></div>
     <div class="scard" id="selbar" hidden>
@@ -156,6 +167,7 @@
           <div class="group" id="sizes"></div>
           <span class="sep"></span>
           <button class="tbtn stickybtn" id="sticky-btn" role="switch" aria-checked="false"></button>
+          <button class="tbtn stickybtn" id="board-btn" role="switch" aria-checked="false"></button>
           <span class="sep"></span>
           <div class="group" id="actions"></div>
           <button class="sx" id="close" title="Quitter le mode dessin (Échap)"></button>
@@ -170,6 +182,7 @@
     <script src="scroll-match.js"></script>
     <script src="page-module.js"></script>
     <script src="page-link.js"></script>
+    <script src="board.js"></script>
     <script src="overlay.js"></script>
   </body>
 </html>

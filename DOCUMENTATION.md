@@ -135,6 +135,7 @@ Le raccourci par défaut est **⌃⇧D** (Control + Maj + D). Cette combinaison 
 | `L` / `A`       | ligne / flèche                          |
 | `R` / `O`       | rectangle / ellipse                     |
 | `S`             | mode **sticky** (voir plus bas)         |
+| `B`             | **toile** blanche (voir plus bas)       |
 | `T`             | texte (voir plus bas)                   |
 | `E`             | gomme ; encore `E` : change de mode (voir plus bas) |
 | `1` à `8`       | couleurs de la palette                  |
@@ -237,11 +238,25 @@ Dans les autres apps, dans Firefox, sur un PDF ou une page faite d'un seul cadre
 
 En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, accroche, capture, défilement détecté, erreurs).
 
+## Toile
+
+Le bouton **toile** de la barre, à côté de l'éclaboussure (ou `B`), pose une feuille blanche sur l'écran. Tous les outils y marchent comme ailleurs.
+
+- **Taille et place** : glisse un bord ou un coin pour la redimensionner, sa barre de titre pour la déplacer. Double-clic sur la barre de titre : plein écran, puis retour. Le cadre est mémorisé.
+- **Défilement** : la molette ou le trackpad déplace la vue dans toutes les directions, sans limite. Dessins, textes et images gardent leur place les uns par rapport aux autres. Le bouton **Recentrer** ramène la vue sur le contenu.
+- **Images** : colle-les (`⌘V`), choisis-les avec le bouton **Image**, ou glisse-les. Pour attraper un fichier dans le Finder, prends d'abord la souris avec `M` ; l'outil d'avant revient dès que l'image est posée. Pour une image du web, le plus sûr est de la copier puis de la coller.
+- **Annoter** : la gomme n'efface que le dessin, jamais l'image. Avec l'outil Sélection (`V`), une image se déplace, pivote, s'agrandit en gardant ses proportions, et se supprime avec `⌫`.
+- **Masquer** : `B` ou la croix. Le contenu est gardé, aussi quand on quitte le mode dessin, et revient tel quel. Il est perdu quand FreeBrush se ferme.
+- `⌘A` et `C` (tout effacer) ne touchent que ce qui est visible : `C` n'efface jamais une toile masquée, mais vide la toile affichée en même temps que l'écran (`⌘Z` pour revenir).
+
+La toile ne zoome pas.
+
 ## Mode souris
 
 L'outil **Souris** (`M`, icône en forme de flèche) met le dessin en pause sans le quitter : les dessins et la barre d'outils restent à l'écran, mais les clics et la frappe vont aux apps en dessous. On peut cliquer dans une fenêtre, écrire dans un champ, faire défiler une page, puis reprendre l'annotation.
 
 - la barre d'outils reste cliquable : choisis un outil pour reprendre le dessin ;
+- si une toile est ouverte, elle capte aussi les clics : cliquer dessus reprend le dessin ;
 - le raccourci du mode dessin (**⌃⇧D** par défaut) reprend le dernier outil au lieu de quitter ; « Reprendre le dessin » est aussi dans la barre de menus ;
 - le liseré bleu s'estompe tant que le mode souris est actif ;
 - le mode souris n'est pas mémorisé : le mode dessin rouvre toujours sur un outil de dessin.
@@ -318,6 +333,7 @@ src-tauri/src/pages.rs  mode sticky : exécute le module dans l'onglet affiché 
 src/overlay/page-module.js  mode sticky : module posé dans la page, qui y dessine
 src/overlay/page-link.js  mode sticky : lien entre le calque et ce module
 src/overlay/scroll-match.js  mode sticky : mesure du défilement d'une fenêtre entre deux images
+src/overlay/board.js  toile : feuille, défilement, images
 src/settings/         fenêtre de réglages
 src/settings/tutorial.js  onglet Tuto : étapes et scènes animées (tutorial.css)
 src/shared/fonts.js   polices de l'outil Texte (préréglages + polices installées)

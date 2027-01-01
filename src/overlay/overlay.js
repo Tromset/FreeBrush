@@ -226,10 +226,9 @@ const flat = document.createElement('canvas');
 const fctx = flat.getContext('2d');
 function drawFlattened(ctx, s) {
   const c = ctx.canvas;
-  if (flat.width !== c.width || flat.height !== c.height) {
-    flat.width = c.width;
-    flat.height = c.height;
-  }
+  // Il sert à plusieurs calques (l'écran, la toile) : il ne fait que grandir.
+  if (flat.width < c.width) flat.width = c.width;
+  if (flat.height < c.height) flat.height = c.height;
   if (s.tool === 'text') layoutOf(s); // mise en page gardée en cache sur l'élément
   const T = ctx.getTransform();
   // Pas de cache ici : la flèche en cours de tracé change à chaque mouvement.
@@ -369,6 +368,13 @@ function drawStroke(ctx, s) {
       if (heads === 'both') arrowHead(ctx, a, ang + Math.PI, head);
       break;
     }
+    case 'image': {
+      const r = rectOf(s.from, s.to);
+      ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+      ctx.rotate(s.angle || 0);
+      ctx.drawImage(s.img, -r.w / 2, -r.h / 2, r.w, r.h);
+      break;
+    }
     case 'rect': {
       // from / to : rectangle avant rotation ; angle : rotation autour de son centre.
       const r = rectOf(s.from, s.to);
@@ -494,7 +500,7 @@ function inTextBox(s, p, margin = 0) {
 
 function textAt(p) {
   for (let i = strokes.length - 1; i >= 0; i--) {
-    if (strokes[i].tool === 'text' && inTextBox(strokes[i], p)) return i;
+    if (strokes[i].tool === 'text' && sameSide(strokes[i], p) && inTextBox(strokes[i], p)) return i;
   }
   return -1;
 }
@@ -509,6 +515,7 @@ function redraw() {
     run = [];
   };
   for (const s of strokes) {
+    if (s.board) continue; // sur son propre calque (board.js)
     if (!s.pin) {
       flush();
       drawStroke(bctx, s);
@@ -519,12 +526,22 @@ function redraw() {
     }
   }
   flush();
+  drawBoard();
 }
 
 function renderLive() {
   lctx.clearRect(0, 0, W, H);
-  if (current) drawStroke(lctx, current);
+  markBlank();
+  if (current) {
+    lctx.save();
+    clipToBoard(lctx, current.board);
+    drawStroke(lctx, current);
+    lctx.restore();
+  }
+  lctx.save();
+  if (boardOnly(selItems())) clipToBoard(lctx, true, 8);
   drawSelection(lctx);
+  lctx.restore();
   placeSelbar();
 }
 
@@ -542,7 +559,8 @@ function commit() {
   syncFromSelection();
   redraw();
   renderLive();
-  api.reportCount(strokes.length, strokes.filter((s) => s.pin).length);
+  // La toile ne compte pas : elle se masque en quittant et garde son contenu.
+  api.reportCount(strokes.filter((s) => !s.board).length, strokes.filter((s) => s.pin).length);
   if (stickyTimer || strokes.some((s) => s.pin)) stickyChanged();
   if (strokes.some(onPage)) requestPageSync();
   else clearPages();
@@ -559,8 +577,10 @@ function undo() {
   commitEditor();
   if (gesture) cancelGesture();
   if (!undoStack.length) return;
+  const prev = strokes;
   redoStack.push(strokes);
   strokes = undoStack.pop();
+  revealBoard(prev);
   selAngle = frameAngleFor(selItems());
   commit();
 }
@@ -569,26 +589,32 @@ function redo() {
   commitEditor();
   if (gesture) cancelGesture();
   if (!redoStack.length) return;
+  const prev = strokes;
   undoStack.push(strokes);
   strokes = redoStack.pop();
+  revealBoard(prev);
   selAngle = frameAngleFor(selItems());
   commit();
 }
 
+// Une toile masquée garde son contenu : on n'efface pas ce qu'on ne voit pas.
 function clearAll() {
   commitEditor();
-  if (!strokes.length) return;
+  const kept = strokes.filter((s) => s.board && !boardOn());
+  if (strokes.length === kept.length) return;
   snapshot();
-  strokes = [];
+  strokes = kept;
   commit();
 }
 
+// Vide l'écran et l'historique. Le contenu de la toile reste, sauf si elle est affichée.
 function resetAll() {
+  const kept = boardOn() ? [] : strokes.filter((s) => s.board);
   cancelEditor();
   drag = null;
   gesture = null;
   selAngle = 0;
-  strokes = [];
+  strokes = kept;
   undoStack = [];
   redoStack = [];
   current = null;
@@ -673,6 +699,7 @@ function outlineOf(s) {
   switch (s.tool) {
     case 'arrow':
       return { pts: [s.from, s.to], closed: false };
+    case 'image':
     case 'rect':
     case 'triangle':
     case 'diamond':
@@ -718,7 +745,7 @@ function segLeft(s, p, a, b, reach) {
 
 // whole : ignore les trous laissés par la gomme (elle-même doit pouvoir y repasser).
 function hits(s, p, radius, whole = false) {
-  if (!shown(s)) return false;
+  if (!shown(s) || !sameSide(s, p)) return false;
   const holes = s.cuts && !whole;
   if (s.tool === 'text') return inTextBox(s, p, radius) && !(holes && isCut(s, p));
   const { pts, closed } = s.outline;
@@ -788,7 +815,7 @@ function cutAt(p) {
     return false;
   };
   const next = strokes.map((s) => {
-    if (!touched(s)) return s;
+    if (s.tool === 'image' || !touched(s)) return s;
     const cuts = s.cuts || [];
     const last = cuts[cuts.length - 1];
     // Même geste, sans interruption : le coup de gomme se prolonge.
@@ -816,7 +843,8 @@ function eraseAt(p) {
   const r = eraserRadius();
   let changed = false;
   for (let i = strokes.length - 1; i >= 0; i--) {
-    if (hits(strokes[i], p, r)) {
+    // On gomme le schéma, jamais l'image dessous : elle se supprime par la sélection.
+    if (strokes[i].tool !== 'image' && hits(strokes[i], p, r)) {
       if (!erasedThisGesture) {
         snapshot();
         erasedThisGesture = true;
@@ -861,7 +889,7 @@ const HANDLE_DIRS = { e: 0, se: 1, s: 2, sw: 3, w: 4, nw: -3, n: -2, ne: -1 }; /
 const ORIGIN = { x: 0, y: 0 };
 
 const isPath = (s) => s.tool === 'pen';
-const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star']);
+const BOX_TOOLS = new Set(['rect', 'ellipse', 'triangle', 'diamond', 'star', 'image']);
 const isBox = (s) => BOX_TOOLS.has(s.tool);
 const selItems = () => strokes.filter((s) => selected.has(s.id));
 const selHasText = () => strokes.some((s) => s.tool === 'text' && selected.has(s.id));
@@ -1001,18 +1029,23 @@ function handlesOf(items) {
     { id: 'se', lx: r, ly: b },
     { id: 'sw', lx: l, ly: b },
   ];
-  if (F.w >= 40) hs.push({ id: 'n', lx: c, ly: t }, { id: 's', lx: c, ly: b });
-  if (F.h >= 40) hs.push({ id: 'e', lx: r, ly: m }, { id: 'w', lx: l, ly: m });
-  // Poignée de rotation au-dessus du cadre, ou en dessous si elle sortirait de l'écran.
+  // Une image garde ses proportions : seulement les coins.
+  const sides = !items.every((s) => s.tool === 'image');
+  if (sides && F.w >= 40) hs.push({ id: 'n', lx: c, ly: t }, { id: 's', lx: c, ly: b });
+  if (sides && F.h >= 40) hs.push({ id: 'e', lx: r, ly: m }, { id: 'w', lx: l, ly: m });
+  // Poignée de rotation au-dessus du cadre, ou en dessous si elle sortirait de l'écran (ou de la toile).
   let rot = { id: 'rot', lx: c, ly: t - ROT_GAP, bx: c, by: t };
   const w = toWorld({ x: rot.lx, y: rot.ly });
-  if (w.x < 8 || w.y < 8 || w.x > W - 8 || w.y > H - 8) rot = { id: 'rot', lx: c, ly: b + ROT_GAP, bx: c, by: b };
+  const view = boardOnly(items) && boardOn() ? boardArea() : { x: 0, y: 0, w: W, h: H };
+  if (!inArea(view, w, -8)) rot = { id: 'rot', lx: c, ly: b + ROT_GAP, bx: c, by: b };
   hs.push(rot);
   return hs.map((h) => ({ ...h, ...toWorld({ x: h.lx, y: h.ly }) }));
 }
 
 function handleAt(p) {
-  return handlesOf(selItems()).find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= GRAB) || null;
+  const items = selItems();
+  if (!inReach(items, p)) return null;
+  return handlesOf(items).find((h) => Math.hypot(p.x - h.x, p.y - h.y) <= GRAB) || null;
 }
 
 function handleCursor(id) {
@@ -1026,7 +1059,7 @@ function handleCursor(id) {
 // Le point tombe-t-il dans le cadre de la sélection ?
 function onSelection(p) {
   const items = selItems();
-  if (!items.length) return false;
+  if (!items.length || !inReach(items, p)) return false;
   if (isLoneArrow(items)) return hits(items[0], p, 8);
   const { F } = frameOf(items);
   const q = toLocal(p);
@@ -1040,7 +1073,7 @@ function itemAt(p) {
   let best = null;
   let area = Infinity;
   for (const s of strokes) {
-    if (!isBox(s) || !shown(s)) continue;
+    if (!isBox(s) || !shown(s) || !sameSide(s, p)) continue;
     const r = rectOf(s.from, s.to);
     const q = rotatePoint(p, -(s.angle || 0), { x: r.x + r.w / 2, y: r.y + r.h / 2 });
     let inside = q.x >= r.x && q.x <= r.x + r.w && q.y >= r.y && q.y <= r.y + r.h;
@@ -1229,6 +1262,8 @@ function pruneSelection() {
   if (next.length !== selected.size) setSelection(next);
 }
 
+const clampTo = (r, p) => ({ x: Math.max(r.x, Math.min(r.x + r.w, p.x)), y: Math.max(r.y, Math.min(r.y + r.h, p.y)) });
+
 // Applique fn à chaque élément sélectionné, en une seule étape d'annulation.
 function applyToSelection(fn) {
   if (!selected.size) return false;
@@ -1275,8 +1310,10 @@ function duplicateSelection() {
 
 function selectAll() {
   commitEditor();
-  if (!strokes.length) return;
-  setSelection(strokes.filter(shown).map((s) => s.id));
+  // Toile affichée : ⌘A prend son contenu, et seulement lui.
+  const items = strokes.filter((s) => shown(s) && !!s.board === boardOn());
+  if (!items.length) return;
+  setSelection(items.map((s) => s.id));
   updateHover();
 }
 
@@ -1315,7 +1352,7 @@ function beginHandle(h, p) {
   if (h.id === 'rot') return beginRotate(p);
   const g = gestureBase('resize', p);
   const { G, m } = frameOf(g.items);
-  Object.assign(g, { handle: h.id, G, m, a: selAngle, textOnly: g.items.every((s) => s.tool === 'text') });
+  Object.assign(g, { handle: h.id, G, m, a: selAngle, keepRatio: g.items.every((s) => s.tool === 'text' || s.tool === 'image') });
   if (h.id === 'from' || h.id === 'to') {
     const end = g.items[0][h.id];
     g.off = { x: p.x - end.x, y: p.y - end.y };
@@ -1420,8 +1457,8 @@ function resizeTo(g, p) {
   }
   const corner = h.length === 2;
   const sign = (v) => (v < 0 ? -1 : 1);
-  // ⇧ sur un coin (ou une sélection de textes) : garde les proportions.
-  if (corner && (mods.shift || g.textOnly)) {
+  // ⇧ sur un coin (ou une sélection de textes et d'images) : garde les proportions.
+  if (corner && (mods.shift || g.keepRatio)) {
     const k = gw > 0.5 && gh > 0.5 ? Math.max(Math.abs(sx), Math.abs(sy)) : gw > 0.5 ? Math.abs(sx) : Math.abs(sy);
     sx = sign(sx) * k;
     sy = sign(sy) * k;
@@ -1450,9 +1487,11 @@ function updateGesture() {
   const p = pointer;
   if (g.type === 'marquee') {
     g.end = p;
-    const r = rectOf(g.start, p);
+    // Sur la toile, rien de ce qui dépasse de la feuille n'est pris.
+    const end = onBoard(g.start) ? clampTo(boardArea(), p) : p;
+    const r = rectOf(g.start, end);
     const ids = new Set(g.base);
-    if (r.w > 2 || r.h > 2) for (const s of strokes) if (inMarquee(s, r)) ids.add(s.id);
+    if (r.w > 2 || r.h > 2) for (const s of strokes) if (sameSide(s, g.start) && inMarquee(s, r)) ids.add(s.id);
     setSelection(ids);
     renderLive();
     return;
@@ -1593,7 +1632,9 @@ function drawSelection(ctx) {
 
 // Petite pilule sous la sélection : nombre d'éléments, pivoter, dupliquer, supprimer.
 function placeSelbar() {
-  const items = mode === 'draw' && !edit ? selItems() : [];
+  let items = mode === 'draw' && !edit ? selItems() : [];
+  // Sélection sortie de la feuille en défilant : plus de pilule.
+  if (boardOnly(items) && boardOn() && !items.some((s) => inMarquee(s, boardArea()))) items = [];
   selbar.hidden = !items.length;
   if (!items.length) return;
   selbar.classList.toggle('busy', !!gesture);
@@ -1738,6 +1779,11 @@ live.addEventListener('pointerdown', (e) => {
     commitEditor();
     return;
   }
+  if (state.tool === 'mouse') {
+    // Mode souris : cliquer sur la toile reprend le dessin.
+    setState({ tool: lastDrawTool });
+    return;
+  }
   if (rubber) {
     live.setPointerCapture(e.pointerId);
     beginErase(p);
@@ -1774,6 +1820,7 @@ live.addEventListener('pointerdown', (e) => {
     ...(state.opacity < 1 && { opacity: state.opacity }),
     size: state.size,
     ...(isShapeTool(state.tool) && shapeProps(state.tool)),
+    ...(onBoard(p) && { board: true }),
     points: [p],
     from: p,
     to: p,
@@ -1914,17 +1961,8 @@ const bar = $('#bar');
 const textbar = $('#textbar');
 const selbar = $('#selbar');
 const selCount = $('#selcount');
-for (const el of [bar, textbar, selbar]) {
-  // mouseenter / mouseleave : seuls événements transmis quand les clics traversent la fenêtre.
-  el.addEventListener('mouseenter', () => {
-    overBar = true;
-    if (state.tool === 'mouse') api.setPointerThrough(false);
-  });
-  el.addEventListener('mouseleave', () => {
-    if (barMove) return; // la barre suit le pointeur : elle garde les clics jusqu'au relâché
-    overBar = false;
-    if (state.tool === 'mouse') api.setPointerThrough(true);
-  });
+// Au-dessus d'un élément d'interface, le pinceau laisse la place au curseur habituel.
+function overUIOn(el) {
   el.addEventListener('pointerenter', () => {
     overUI = true;
     setHoverCursor('');
@@ -1934,6 +1972,20 @@ for (const el of [bar, textbar, selbar]) {
     overUI = false;
     updateCursorStyle();
   });
+}
+overUIOn($('#board'));
+for (const el of [bar, textbar, selbar]) {
+  // mouseenter / mouseleave : seuls événements transmis quand les clics traversent la fenêtre.
+  el.addEventListener('mouseenter', () => {
+    overBar = true;
+    if (state.tool === 'mouse') api.setPointerThrough(false);
+  });
+  el.addEventListener('mouseleave', () => {
+    if (barMove) return; // la barre suit le pointeur : elle garde les clics jusqu'au relâché
+    overBar = false;
+    if (state.tool === 'mouse') api.setPointerThrough(!overBoard);
+  });
+  overUIOn(el);
   // Cliquer sur un bouton ne doit pas retirer le focus du texte en cours de frappe.
   el.addEventListener('mousedown', (e) => {
     if (!e.target.closest('input')) e.preventDefault();
@@ -1970,6 +2022,7 @@ function buildBar() {
   buildShapePop();
   buildEraserPop();
   buildSticky();
+  buildBoard();
   tools.prepend(toolPill);
   // La barre apparaît ou change de taille : la pastille se recale.
   new ResizeObserver(() => movePill(true)).observe(tools);
@@ -2117,7 +2170,7 @@ function pickOpacity(o) {
 
 function pickSize(sz) {
   setState({ size: sz });
-  applyToSelection((s) => (s.tool === 'text' || s.size === sz ? s : { ...s, size: sz }));
+  applyToSelection((s) => (s.tool === 'text' || s.tool === 'image' || s.size === sz ? s : { ...s, size: sz }));
 }
 
 // Pastille de l'outil actif. Elle glisse d'un bouton à l'autre (transition CSS,
@@ -2154,7 +2207,7 @@ function updateBar() {
   $('#undo').disabled = !undoStack.length;
   $('#redo').disabled = !redoStack.length;
   const clear = $('#clear');
-  clear.disabled = !strokes.length;
+  clear.disabled = !strokes.some((s) => !s.board || boardOn());
   clear.title = selected.size ? 'Supprimer la sélection (⌫)' : 'Tout effacer (C)';
   updateTextBar();
 }
@@ -2272,12 +2325,12 @@ function openEditor(p, index = -1, initial = '') {
     state.text = { font: s.font, size: s.size, bold: s.bold, italic: s.italic, underline: s.underline, align: s.align, bg: s.bg };
     strokes = strokes.filter((_, j) => j !== index);
     redraw();
-    edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap };
+    edit = { x: s.x, y: s.y, angle: s.angle || 0, orig: s, index, snap, board: s.board };
     if (onPage(s)) requestPageSync(s.pin.wid);
     editor.textContent = s.text;
   } else {
     // Le clic tombe au milieu de la première ligne.
-    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, angle: 0, orig: null, index: strokes.length, snap };
+    edit = { x: p.x, y: p.y - lineHeightOf(state.text.size) / 2, angle: 0, orig: null, index: strokes.length, snap, board: onBoard(p) };
     editor.textContent = initial;
   }
   document.body.classList.add('editing');
@@ -2285,6 +2338,7 @@ function openEditor(p, index = -1, initial = '') {
   editor.hidden = false;
   styleEditor();
   syncEmpty();
+  markBlank();
   updateBar();
   updateTextBar();
   editor.focus();
@@ -2322,6 +2376,7 @@ function commitEditor() {
   const s = { id: e.orig ? e.orig.id : newId(), tool: 'text', text, x: e.x, y: e.y, color: state.color, ...state.text };
   if (state.opacity < 1) s.opacity = state.opacity;
   if (e.angle) s.angle = e.angle;
+  if (e.board) s.board = true;
   const o = e.orig;
   if (o && o.pin) s.pin = o.pin;
   else if (!o) pinNew(s);
@@ -2994,7 +3049,7 @@ function shapeProps(tool) {
   };
 }
 
-const isShapeItem = (s) => s.tool === 'arrow' || isBox(s);
+const isShapeItem = (s) => s.tool === 'arrow' || (isBox(s) && s.tool !== 'image');
 
 // Applique une forme ou un style à un élément existant (une ligne reste une ligne,
 // une forme à cadre reste une forme à cadre).
@@ -3263,6 +3318,7 @@ function titleMatches(pin, win) {
 
 // Un dessin accroché ne se voit (et ne s'attrape) que si sa fenêtre et sa page sont là.
 function shown(s) {
+  if (s.board) return boardOn();
   if (!s.pin) return true;
   const win = winById.get(s.pin.wid);
   return !!win && (onPage(s) ? pageShown(s) : titleMatches(s.pin, win));
@@ -3281,7 +3337,7 @@ function useWindows(list) {
 // Une première réponse tout de suite avec la liste connue, puis la bonne, demandée à macOS.
 const pinTo = (win) => ({ wid: win.id, title: normTitle(win.title), app: win.app, page: !!win.browser });
 function pinNew(s) {
-  if (!settings.sticky) return;
+  if (!settings.sticky || s.board) return;
   syncPins();
   const b = bboxOf(s);
   const c = { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
@@ -3598,6 +3654,7 @@ let scrollAsked = 0;
 live.addEventListener(
   'wheel',
   (e) => {
+    if (wheelOnBoard(e)) return;
     if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy() || e.ctrlKey) return;
     wheelToPage(e);
     if (Date.now() - scrollAsked < 60) return;
@@ -3605,7 +3662,7 @@ live.addEventListener(
     cursorEl.classList.remove('visible');
     api.scrollThrough();
   },
-  { passive: true }
+  { passive: false }
 );
 api.onScrolled(() => {
   updateCursorStyle();
@@ -3771,6 +3828,8 @@ window.addEventListener('keydown', (e) => {
   // F : signet Formes. S : mode sticky.
   if (key === 'f') return toggleShapePop();
   if (key === 's') return toggleSticky();
+  // B : toile blanche.
+  if (key === 'b') return e.repeat ? undefined : toggleBoard();
 
   // Chiffres 1-8 : couleurs (on lit e.code pour que ça marche aussi en AZERTY).
   const digit = /^Digit([1-8])$/.exec(e.code) || /^Numpad([1-8])$/.exec(e.code);
@@ -3795,7 +3854,9 @@ window.addEventListener('keydown', (e) => {
       applyToSelection((s) =>
         s.tool === 'text'
           ? textPatched(s, { size: clampTextSize(s.size + (up ? 1 : -1) * textStep(s.size)) })
-          : { ...s, size: next(s.size) }
+          : s.tool === 'image'
+            ? s
+            : { ...s, size: next(s.size) }
       );
       return toast(up ? 'Sélection plus épaisse' : 'Sélection plus fine');
     }
@@ -3884,9 +3945,11 @@ api.onMode((m, s, insets, opts) => {
     setHoverCursor('');
     if (state.tool === 'mouse') setState({ tool: lastDrawTool }, { persist: false });
   }
-  // En sortant, seuls les dessins accrochés restent, sauf si on garde tout.
-  if (m === 'persist' && opts && !opts.keepLoose && strokes.some((s) => !s.pin)) {
-    strokes = strokes.filter((s) => s.pin);
+  settleBoard();
+  // En sortant, seuls les dessins accrochés restent, sauf si on garde tout. La toile se
+  // masque avec son contenu, et revient telle quelle au prochain mode dessin.
+  if (m === 'persist' && opts && !opts.keepLoose && strokes.some((s) => !s.pin && !s.board)) {
+    strokes = strokes.filter((s) => s.pin || s.board);
     undoStack = [];
     redoStack = [];
     commit();
@@ -3899,6 +3962,10 @@ api.onMode((m, s, insets, opts) => {
     stage.style.setProperty('--inset-bottom', `${insets.bottom}px`);
   }
   document.body.classList.toggle('drawing', m === 'draw');
+  endPicking();
+  placeBoard();
+  refitBoard();
+  redraw();
   placeToolbar();
   if (m === 'draw') {
     // relance l'animation "pop"
