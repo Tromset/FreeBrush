@@ -27,7 +27,7 @@ func stroke(_ name: String, _ band: CGRect) -> String {
   for y in Int(band.minY * k)..<min(H, Int(band.maxY * k)) { var n = 0; for x in Int(band.minX * k)..<Int(band.maxX * k) { let i = (y * W + x) * 4; if abs(Int(px[i]) - 0x25) < 34 && abs(Int(px[i+1]) - 0x63) < 34 && Int(px[i+2]) > 200 { n += 1 } }; if n > 20 { lo = min(lo, y); hi = max(hi, y) } }
   return hi < 0 ? "absent" : "\(Int(CGFloat(lo + hi) / 2 / k))"
 }
-let apps: [(String, String, String)] = [("Google Chrome", "com.google.Chrome", "/tmp/essai.html"), ("TextEdit", "com.apple.TextEdit", "/tmp/essai.txt"), ("Safari", "com.apple.Safari", "/tmp/essai.html"), ("Finder", "com.apple.finder", "/usr/bin")]
+let apps: [(String, String, String)] = [("Google Chrome", "com.google.Chrome", "/tmp/essai.html"), ("Safari", "com.apple.Safari", "/tmp/essai.html")]
 _ = NSApplication.shared
 for (name, bundle, file) in apps {
   for (_, b, _) in apps where b != bundle { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.hide() }
@@ -45,7 +45,7 @@ for (name, bundle, file) in apps {
   if name == "Finder" { while role(e) != "AXList", let p = attr(e, "AXParent") { e = p as! AXUIElement } }
   let y0 = rect(e).minY
   atShot = { Int(rect(e).minY - y0) }
-  func say(_ l: String, _ shot: String) { let s = stroke("\(name.prefix(6))-\(shot)", band); let c = Int(rect(e).minY - y0); let v = Int(s).map { "trait \($0 - Int(y))  écart \($0 - Int(y) - c)" } ?? "trait \(s)"; print("  \(l): contenu \(c) [pendant la capture \(during.0) à \(during.1)]  \(v)") }
+  func say(_ l: String, _ shot: String) { let t = { Int(Date().timeIntervalSince1970 * 1000) % 1000000 }; let t0 = t(); let s = stroke("\(name.prefix(6))-\(shot)", band); let c = Int(rect(e).minY - y0); let v = Int(s).map { "trait \($0 - Int(y))  écart \($0 - Int(y) - c)" } ?? "trait \(s)"; print("  \(t0)-\(t()) \(l): contenu \(c) [pendant la capture \(during.0) à \(during.1)]  \(v)") }
   print("  élément", role(e), rect(e)); say("posé", "1")
   DispatchQueue.global().async { pad(60, -3) }; ms(300); say("trackpad, en route", "2"); ms(1500); say("trackpad -160, fini", "3")
   mouse(.mouseMoved, CGPoint(x: x0 + 30, y: y - 60)); ms(200); mouse(.mouseMoved, CGPoint(x: x0 + 80, y: y - 60)); ms(500)

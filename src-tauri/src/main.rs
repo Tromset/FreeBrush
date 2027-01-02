@@ -590,6 +590,7 @@ fn overlay_scroll(app: AppHandle, dx: f64, dy: f64) {
                 return;
             }
             if trusted {
+                println!("TR {} calque {dy}", macos::now_ms() % 1000000);
                 macos::add_scroll(dx, dy);
             }
             SCROLL_ASKED.store(macos::now_ms(), Ordering::Relaxed);
@@ -739,8 +740,10 @@ fn spawn_follow(app: &AppHandle) {
                     st.windows.clone()
                 }
             };
+            let t0 = macos::now_ms();
             let (moves, busy) = follow::tick(&windows, &mut pages);
             let now = macos::now_ms();
+            if now - t0 > 30 || !moves.is_empty() { println!("TR {} tick {} ms {:?}", now % 1000000, now - t0, moves.iter().map(|m| m.y).collect::<Vec<_>>()); }
             if !moves.is_empty() {
                 last_move = now;
                 send_overlay(&app, "follow:moves", json!(moves));

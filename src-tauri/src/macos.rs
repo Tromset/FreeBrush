@@ -283,6 +283,8 @@ pub fn watch_scroll() {
             return;
         }
         let (dx, dy, precise) = unsafe { deltas(ev) };
+        let (ph, own): (usize, i64) = unsafe { (msg_send![ev, phase], CGEventGetIntegerValueField(msg_send![ev, CGEvent], 42)) };
+        println!("TR {} app {dy} phase {ph} own {}", time % 1000000, own == OWN_SCROLL);
         let k = if precise { 1.0 } else { NOTCH };
         let (Some(at), true) = (mouse_location(), dx != 0.0 || dy != 0.0) else {
             return;
@@ -309,6 +311,7 @@ pub fn watch_scroll() {
                 return ev;
             }
             let (dx, dy, _) = deltas(ev);
+            println!("TR {} revenu {dy}", now_ms() % 1000000);
             add_scroll(-dx, -dy);
         }
         std::ptr::null_mut()

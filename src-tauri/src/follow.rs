@@ -244,7 +244,7 @@ mod live {
         id: u64,
         rev: u64,
         x: f64,
-        y: f64,
+        pub y: f64,
         show: bool,
         /// Partie visible du contenu, depuis le coin de la fenêtre : le dessin y est découpé.
         clip: Option<Rect>,
