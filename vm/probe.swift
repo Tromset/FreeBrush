@@ -14,11 +14,12 @@ func drag(_ a: CGPoint, _ b: CGPoint) { mouse(.mouseMoved, a); ms(120); mouse(.l
 func pad(_ n: Int, _ dy: Int32) { for i in 0...n { let g = CGEvent(scrollWheelEvent2Source: hid, units: .pixel, wheelCount: 1, wheel1: i == n ? 0 : dy, wheel2: 0, wheel3: 0)!
   g.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1); g.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : (i == n ? 4 : 2)); g.post(tap: .cghidEventTap); ms(16) } }
 func notch(_ n: Int, _ l: Int32) { for _ in 0..<n { CGEvent(scrollWheelEvent2Source: hid, units: .line, wheelCount: 1, wheel1: l, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap); ms(70) } }
+var atShot: () -> Int = { 0 }; var during = (0, 0)
 let out = CommandLine.arguments[1], fb = CommandLine.arguments[2]
 func sh(_ c: String, _ a: [String]) { let p = Process(); p.executableURL = URL(fileURLWithPath: c); p.arguments = a; p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; try? p.run(); p.waitUntilExit() }
 // Haut et bas du trait bleu (#2563eb) dans une bande de l'écran.
 func stroke(_ name: String, _ band: CGRect) -> String {
-  let f = "\(out)/\(name).png"; sh("/usr/sbin/screencapture", ["-x", f])
+  let f = "\(out)/\(name).png"; let a = atShot(); sh("/usr/sbin/screencapture", ["-x", f]); during = (a, atShot())
   guard let d = try? Data(contentsOf: URL(fileURLWithPath: f)), let b = NSBitmapImageRep(data: d) else { return "pas d'image" }
   let k = CGFloat(b.pixelsWide) / NSScreen.screens[0].frame.width; var lo = Int.max, hi = -1
   let cg = b.cgImage!; let W = cg.width, H = cg.height; var px = [UInt8](repeating: 0, count: W * H * 4)
@@ -26,7 +27,7 @@ func stroke(_ name: String, _ band: CGRect) -> String {
   for y in Int(band.minY * k)..<min(H, Int(band.maxY * k)) { var n = 0; for x in Int(band.minX * k)..<Int(band.maxX * k) { let i = (y * W + x) * 4; if abs(Int(px[i]) - 0x25) < 34 && abs(Int(px[i+1]) - 0x63) < 34 && Int(px[i+2]) > 200 { n += 1 } }; if n > 20 { lo = min(lo, y); hi = max(hi, y) } }
   return hi < 0 ? "absent" : "\(Int(CGFloat(lo + hi) / 2 / k))"
 }
-let apps: [(String, String, String)] = [("TextEdit", "com.apple.TextEdit", "/tmp/essai.txt"), ("Safari", "com.apple.Safari", "/tmp/essai.html"), ("Finder", "com.apple.finder", "/usr/bin"), ("Google Chrome", "com.google.Chrome", "")]
+let apps: [(String, String, String)] = [("Google Chrome", "com.google.Chrome", "/tmp/essai.html"), ("TextEdit", "com.apple.TextEdit", "/tmp/essai.txt"), ("Safari", "com.apple.Safari", "/tmp/essai.html"), ("Finder", "com.apple.finder", "/usr/bin")]
 _ = NSApplication.shared
 for (name, bundle, file) in apps {
   for (_, b, _) in apps where b != bundle { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.hide() }
@@ -43,9 +44,10 @@ for (name, bundle, file) in apps {
   guard var e = hit else { print("  rien sous le trait"); continue }
   if name == "Finder" { while role(e) != "AXList", let p = attr(e, "AXParent") { e = p as! AXUIElement } }
   let y0 = rect(e).minY
-  func say(_ l: String, _ shot: String) { let s = stroke("\(name.prefix(6))-\(shot)", band); let c = Int(rect(e).minY - y0); let v = Int(s).map { "trait \($0 - Int(y))  écart \($0 - Int(y) - c)" } ?? "trait \(s)"; print("  \(l): contenu \(c)  \(v)") }
+  atShot = { Int(rect(e).minY - y0) }
+  func say(_ l: String, _ shot: String) { let s = stroke("\(name.prefix(6))-\(shot)", band); let c = Int(rect(e).minY - y0); let v = Int(s).map { "trait \($0 - Int(y))  écart \($0 - Int(y) - c)" } ?? "trait \(s)"; print("  \(l): contenu \(c) [pendant la capture \(during.0) à \(during.1)]  \(v)") }
   print("  élément", role(e), rect(e)); say("posé", "1")
-  DispatchQueue.global().async { pad(20, -8) }; ms(200); say("trackpad, en route", "2"); ms(1500); say("trackpad -160, fini", "3")
+  DispatchQueue.global().async { pad(60, -3) }; ms(300); say("trackpad, en route", "2"); ms(1500); say("trackpad -160, fini", "3")
   mouse(.mouseMoved, CGPoint(x: x0 + 30, y: y - 60)); ms(200); mouse(.mouseMoved, CGPoint(x: x0 + 80, y: y - 60)); ms(500)
   notch(2, 1); ms(1500); say("2 crans vers le haut", "4")
   sh(fb, ["draw"]); ms(1000); say("sorti du mode dessin", "5")

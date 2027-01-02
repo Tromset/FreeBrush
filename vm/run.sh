@@ -16,6 +16,6 @@ PY
 sleep 12
 osascript -e 'tell application "System Events" to keystroke "w" using command down' >/dev/null 2>&1 & 
 sleep 3
-lim 170 /tmp/probe "$O" "$FB"
+lim 200 /tmp/probe "$O" "$FB"
 echo "--- journal"; head -c 9000 "$O/app.log"
 pkill -9 -f "Google Chrome"; pkill -9 Safari; pkill -9 FreeBrush; exit 0
