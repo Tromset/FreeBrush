@@ -1,0 +1,22 @@
+# Temporaire : essai dans une VM macOS. Supprimé avant la pull request.
+name: Essai VM
+on:
+  push:
+    branches: [claude-code/exciting-mayer-qcgau6]
+permissions:
+  contents: read
+concurrency:
+  group: essai
+  cancel-in-progress: true
+jobs:
+  essai:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash vm/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vm
+          path: vm-out
