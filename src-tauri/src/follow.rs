@@ -134,6 +134,7 @@ impl Track {
 
     /// L'élément est hors de vue : sa position ne dit plus rien, le défilement envoyé fait foi.
     pub fn blind(&mut self, now: u64) {
+        self.missed = false;
         while let Some(d) = self.due.front().filter(|d| now.saturating_sub(d.at) > 250).copied() {
             self.truth.0 += d.by.0;
             self.truth.1 += d.by.1;
@@ -532,7 +533,7 @@ mod live {
             for s in scrolls.iter().filter(|s| area.map_or(true, |r| inside(r, s.at, 0.0))) {
                 a.track.push(s.by, !s.precise, s.time);
             }
-            follow(a, reads, origin, area, now);
+            show = follow(a, reads, origin, area, now);
         }
         let (x, y) = a.track.value(now);
         let round = |n: f64| (n * 2.0).round() / 2.0;
@@ -546,11 +547,12 @@ mod live {
         })
     }
 
-    fn follow(a: &mut Anchor, reads: &mut Reads, origin: Vec2, area: Option<Rect>, now: u64) {
+    /// Faux : l'élément est sorti de l'écran, le dessin aussi.
+    fn follow(a: &mut Anchor, reads: &mut Reads, origin: Vec2, area: Option<Rect>, now: u64) -> bool {
         while let Some(h) = a.chain.first_mut() {
             let r = match reads.rect(&h.el) {
                 Ok(r) => r,
-                Err(Miss::Busy) => return,
+                Err(Miss::Busy) => return true,
                 Err(Miss::Gone) => {
                     a.chain.remove(0);
                     continue;
@@ -559,7 +561,7 @@ mod live {
             let rel = [r[0] - origin.0, r[1] - origin.1, r[2], r[3]];
             if !a.track.predict {
                 a.track.seen((rel[0] - h.base.0, rel[1] - h.base.1), now);
-                return;
+                return true;
             }
             let guess = a.track.value(now);
             // Entier dans la zone mais d'une autre taille : la page a changé de mise en page.
@@ -569,20 +571,26 @@ mod live {
             }
             match sight(rel, h.full, (h.base.0 + guess.0, h.base.1 + guess.1)) {
                 Sight::At(p) => a.track.seen((p.0 - h.base.0, p.1 - h.base.1), now),
-                Sight::Hidden => a.track.blind(now),
+                Sight::Hidden => {
+                    a.track.blind(now);
+                    // La molette seule le croit encore visible : un envoi s'est perdu.
+                    let y = origin.1 + h.base.1 + a.track.value(now).1;
+                    let inside = area.is_some_and(|l| y > l[1] + 20.0 && y + h.full.1 < l[1] + l[3] - 20.0);
+                    return a.track.busy() || !inside;
+                }
             }
-            return;
+            return true;
         }
         // Plus rien de l'élément d'origine (page rechargée, liste reconstruite) : on
         // s'accroche à ce qui est maintenant sous le dessin, s'il est à l'écran.
         if now < a.retry_at {
-            return;
+            return true;
         }
         a.retry_at = now + 300;
         let moved = a.track.value(now);
         let at = (origin.0 + a.home.0 + moved.0, origin.1 + a.home.1 + moved.1);
         if area.is_some_and(|r| !inside(r, at, 0.0)) {
-            return;
+            return true;
         }
         let mut win = a.win.clone();
         (win.x, win.y) = origin;
@@ -592,6 +600,7 @@ mod live {
             a.chain = holds(t.chain, origin, moved);
             a.area = t.area;
         }
+        true
     }
 
     /// Un passage sur tous les dessins. Rend ce qui a changé, et s'il faut repasser vite.

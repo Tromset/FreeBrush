@@ -27,7 +27,7 @@ func stroke(_ name: String, _ band: CGRect) -> String {
   for y in Int(band.minY * k)..<min(H, Int(band.maxY * k)) { var n = 0; for x in Int(band.minX * k)..<Int(band.maxX * k) { let i = (y * W + x) * 4; if abs(Int(px[i]) - 0x25) < 34 && abs(Int(px[i+1]) - 0x63) < 34 && Int(px[i+2]) > 200 { n += 1 } }; if n > 20 { lo = min(lo, y); hi = max(hi, y) } }
   return hi < 0 ? "absent" : "\(Int(CGFloat(lo + hi) / 2 / k))"
 }
-let apps: [(String, String, String)] = [("Google Chrome", "com.google.Chrome", "/tmp/essai.html"), ("Safari", "com.apple.Safari", "/tmp/essai.html")]
+let apps: [(String, String, String)] = [("Google Chrome", "com.google.Chrome", "/tmp/essai.html"), ("TextEdit", "com.apple.TextEdit", "/tmp/essai.txt"), ("Safari", "com.apple.Safari", "/tmp/essai.html")]
 _ = NSApplication.shared
 for (name, bundle, file) in apps {
   for (_, b, _) in apps where b != bundle { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.hide() }

@@ -617,6 +617,8 @@ fn overlay_scroll(app: AppHandle, dx: f64, dy: f64) {
                     if st.mode != Mode::Draw || st.mouse_mode {
                         st.scrolling = false;
                         macos::drop_scroll();
+                        drop(st);
+                        macos::end_scroll();
                         return;
                     }
                 }
@@ -636,6 +638,7 @@ fn overlay_scroll(app: AppHandle, dx: f64, dy: f64) {
                 }
                 std::thread::sleep(Duration::from_millis(8));
             }
+            macos::end_scroll();
             state(&app).scrolling = false;
             let _ = ov.set_ignore_cursor_events(false);
             send_overlay(&app, "overlay:scrolled", Value::Null);

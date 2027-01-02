@@ -228,11 +228,35 @@ pub fn add_scroll(dx: f64, dy: f64) {
     due.1 += dy;
 }
 
-/// Envoie ce qui attend à la fenêtre sous le pointeur : le calque doit laisser passer la
-/// molette à ce moment-là. Demande l'accord Accessibilité. Vrai si quelque chose est parti.
-pub fn flush_scroll() -> bool {
+/// Un geste de défilement est ouvert dans l'app.
+static GESTURE: AtomicBool = AtomicBool::new(false);
+// Étapes d'un geste (kCGScrollPhase…).
+const BEGAN: i64 = 1;
+const CHANGED: i64 = 2;
+const ENDED: i64 = 4;
+
+fn post_scroll(dx: f64, dy: f64, phase: i64) {
     use core_graphics::event::{CGEvent, CGEventTapLocation, EventField, ScrollEventUnit};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    const SCROLL_PHASE: u32 = 99;
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::Private) else {
+        return;
+    };
+    let Ok(ev) = CGEvent::new_scroll_event(source, ScrollEventUnit::PIXEL, 2, -dy as i32, -dx as i32, 0) else {
+        return;
+    };
+    ev.set_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS, 1);
+    ev.set_integer_value_field(SCROLL_PHASE, phase);
+    ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_SCROLL);
+    ev.post(CGEventTapLocation::Session);
+}
+
+/// Envoie ce qui attend à la fenêtre sous le pointeur : le calque doit laisser passer la
+/// molette à ce moment-là. Demande l'accord Accessibilité.
+///
+/// C'est un vrai geste, avec son début et sa fin : quand le calque s'efface au milieu d'un
+/// geste de trackpad, l'app en reçoit parfois la suite, et Chrome l'ignore sans son début.
+pub fn flush_scroll() {
     let (dx, dy) = {
         let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
         let whole = (due.0.trunc(), due.1.trunc());
@@ -241,18 +265,17 @@ pub fn flush_scroll() -> bool {
         whole
     };
     if dx == 0.0 && dy == 0.0 {
-        return false;
+        return;
     }
-    let Ok(source) = CGEventSource::new(CGEventSourceStateID::Private) else {
-        return false;
-    };
-    let Ok(ev) = CGEvent::new_scroll_event(source, ScrollEventUnit::PIXEL, 2, -dy as i32, -dx as i32, 0) else {
-        return false;
-    };
-    ev.set_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS, 1);
-    ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_SCROLL);
-    ev.post(CGEventTapLocation::Session);
-    true
+    let open = GESTURE.swap(true, Ordering::Relaxed);
+    post_scroll(dx, dy, if open { CHANGED } else { BEGAN });
+}
+
+/// Fin du geste envoyé à l'app.
+pub fn end_scroll() {
+    if GESTURE.swap(false, Ordering::Relaxed) {
+        post_scroll(0.0, 0.0, ENDED);
+    }
 }
 
 /// Oublie ce qui n'est pas parti.
@@ -270,6 +293,7 @@ pub fn watch_scroll() {
     const SCROLL_WHEEL: u64 = 22;
     // Un cran vaut 40 points dans Chrome ; les autres apps n'en ont pas besoin (follow.rs).
     const NOTCH: f64 = 40.0;
+    const NS_ENDED: usize = 8;
     unsafe fn deltas(ev: *mut AnyObject) -> (f64, f64, bool) {
         let dx: f64 = msg_send![ev, scrollingDeltaX];
         let dy: f64 = msg_send![ev, scrollingDeltaY];
@@ -279,6 +303,11 @@ pub fn watch_scroll() {
     let handler = RcBlock::new(|ev: *mut AnyObject| {
         let time = now_ms();
         LAST_SCROLL.store(time, Ordering::Relaxed);
+        // Le doigt a quitté le trackpad : l'app a reçu la fin du geste, le prochain envoi en ouvre un.
+        let phase: usize = if ev.is_null() { 0 } else { unsafe { msg_send![ev, phase] } };
+        if phase == NS_ENDED {
+            GESTURE.store(false, Ordering::Relaxed);
+        }
         if ev.is_null() || !KEEP_SCROLLS.load(Ordering::Relaxed) {
             return;
         }
@@ -313,6 +342,7 @@ pub fn watch_scroll() {
             let (dx, dy, _) = deltas(ev);
             println!("TR {} revenu {dy}", now_ms() % 1000000);
             add_scroll(-dx, -dy);
+            GESTURE.store(false, Ordering::Relaxed);
         }
         std::ptr::null_mut()
     });
