@@ -59,7 +59,7 @@ Quand `/Applications/FreeBrush.app` existe, la commande `freebrush` lance l'app 
 À partir de la 1.8.0, FreeBrush demande à GitHub la dernière Release quand la fenêtre de réglages s'ouvre (ou avec « Rechercher une mise à jour… » dans la barre de menus). Une pastille bleue sur **À propos** signale une nouvelle version ; **Installer** la télécharge, la vérifie, remplace l'app et la relance.
 
 - Seul un `.dmg` universel joint à une Release de ce dépôt est accepté. Son empreinte SHA-256 (donnée par GitHub), sa signature, son identifiant, sa version et le macOS minimum sont contrôlés avant de toucher à l'app installée ; au moindre écart, l'ancienne reste en place.
-- L'app étant signée « ad hoc », macOS peut redemander les autorisations du mode sticky (**Automatisation**, **Enregistrement de l'écran**) après une mise à jour, et l'autorisation **Gestion des apps** pour remplacer FreeBrush.
+- L'app étant signée « ad hoc », macOS peut redemander les autorisations du mode sticky (**Accessibilité**, **Automatisation**, **Enregistrement de l'écran**) après une mise à jour, et l'autorisation **Gestion des apps** pour remplacer FreeBrush.
 - Le code est dans `src-tauri/src/update.rs`.
 
 ### Depuis le code
@@ -216,33 +216,43 @@ Le bouton gomme de la barre ouvre un petit panneau à deux choix, aussi dans **R
 
 ## Mode sticky
 
-Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) est une case à cocher : coché, chaque nouveau dessin colle à la fenêtre qui est dessous, à l'endroit précis de sa page. Exemple : une flèche sur une vidéo YouTube reste sur la vidéo.
+En mode dessin, l'app qui est dessous se comporte comme la toile : tu la fais défiler, les dessins restent accrochés à leur endroit du contenu. En mode souris ou après `Échap`, l'app s'utilise comme d'habitude et les dessins restent collés.
 
+C'est activé d'origine. Le bouton **éclaboussure** de la barre (ou `S`, ou **Réglages → Dessin**) est une case à cocher : décoché, les nouveaux dessins restent libres.
+
+- le contenu défile, de haut en bas ou de côté : le dessin défile avec lui et passe sous la barre d'outils de l'app ;
 - la fenêtre bouge : le dessin la suit ; une autre fenêtre passe devant : elle le cache ;
 - la fenêtre est réduite, masquée ou sur un autre bureau : le dessin disparaît, puis revient avec elle ;
-- la page défile : le dessin défile avec elle ;
-- un autre onglet ou une autre vidéo (le titre de la fenêtre change) : le dessin se cache, et revient quand on y retourne ;
+- le navigateur affiche une autre page : le dessin se cache, et revient quand on y retourne ;
 - en quittant le mode dessin, les dessins accrochés restent à l'écran et les clics passent au travers ; les autres sont effacés, sauf avec « Garder les dessins en sortant ».
 
-### Dans un navigateur : le dessin entre dans la page
+La molette et le trackpad marchent sans changer d'outil : le calque rend à l'app tout ce qu'il reçoit, puis reprend la main dès que le pointeur bouge.
 
-Dans Safari, Chrome, Brave et Edge, FreeBrush pose un petit module dans la page affichée (`src/overlay/page-module.js`), comme le feraient les outils de développement. Chaque dessin y devient un élément de la page : il défile avec elle sans retard, y compris dans une liste qui défile à l'intérieur. Le module s'efface au rechargement (FreeBrush le repose alors) et à la fermeture de l'app. Rien ne sort de la machine.
+### L'autorisation Accessibilité
 
-À autoriser une seule fois :
+Une seule est nécessaire, demandée à la première entrée en mode dessin : Réglages Système → Confidentialité et sécurité → **Accessibilité**, active **FreeBrush**. Elle sert à lire la position du contenu de l'app et à lui transmettre la molette. Rien ne sort de la machine.
 
-- quand macOS demande si FreeBrush peut contrôler le navigateur, accepte (Réglages Système → Confidentialité et sécurité → **Automatisation**) ;
-- Chrome, Brave, Edge : Afficher → Options pour les développeurs → **Autoriser JavaScript dans les événements Apple** ;
-- Safari : Réglages → Avancés → afficher les fonctionnalités pour les développeurs web, puis Développeur → **Autoriser JavaScript dans les événements Apple**.
+L'app est signée « ad hoc » : après une mise à jour, macOS peut garder FreeBrush coché sans tenir compte de l'accord. Retire alors FreeBrush de la liste avec « − », puis remets-le.
 
-Tu peux tourner la molette sans changer d'outil : le calque laisse passer le défilement, puis reprend la main dès que le pointeur bouge. macOS garde pour le calque le premier cran d'une souris et les gestes de trackpad entiers : dans un navigateur, FreeBrush les transmet à la page. Dans les autres apps, un geste de trackpad peut demander d'être refait.
+### Comment ça marche
 
-### Ailleurs, ou sans cette autorisation
+Chaque dessin est accroché à l'élément de l'app qui est sous son centre (un paragraphe, le texte d'un document, la liste d'une fenêtre du Finder). `src-tauri/src/follow.rs` relit sa position jusqu'à 120 fois par seconde et l'overlay décale le dessin d'autant. Chrome et sa famille annoncent leur position avec du retard : entre deux lectures, le dessin avance de ce que la molette vient d'envoyer, puis la position exacte le recale.
 
-Dans les autres apps, dans Firefox, sur un PDF ou une page faite d'un seul cadre intégré, le dessin est accroché à la fenêtre. FreeBrush demande à macOS quelle fenêtre recevrait un clic à cet endroit, sans autorisation particulière. Le défilement y est mesuré en capturant la fenêtre suivie (une image réduite toutes les 70 ms, sur place), ce qui demande l'autorisation **Enregistrement de l'écran** : sans elle, les dessins suivent la fenêtre mais pas le défilement ni les onglets. Limites de cette mesure : seul le défilement vertical de la page principale est suivi, une page qui change de mise en page n'est pas recalée, et le suivi vaut pour la fenêtre au premier plan qui porte des dessins.
+Limites :
 
-`npm run test:page` pose un vrai dessin dans une page de Chrome, sur un Mac.
+- une app qui ne décrit pas son contenu à macOS (jeux, certaines apps de dessin) : le dessin suit seulement la fenêtre ;
+- un zoom dans l'app ne change pas la taille du dessin ;
+- dans une page web qui change de mise en page, le dessin suit l'élément auquel il est accroché.
 
-En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, accroche, capture, défilement détecté, erreurs).
+### Sans cette autorisation
+
+Dans Safari, Chrome, Brave et Edge, FreeBrush peut poser un petit module dans la page affichée (`src/overlay/page-module.js`) : chaque dessin y devient un élément de la page. Il faut accepter que FreeBrush contrôle le navigateur (**Automatisation**), puis **Autoriser JavaScript dans les événements Apple** (Chrome, Brave, Edge : Afficher → Options pour les développeurs ; Safari : menu Développeur). Si ces accords sont déjà donnés, ce chemin reste utilisé dans ces navigateurs, même avec l'Accessibilité.
+
+Ailleurs, le défilement est mesuré en comparant des captures réduites de la fenêtre, avec l'autorisation **Enregistrement de l'écran** : vertical seulement, et pour la fenêtre au premier plan.
+
+`npm run test:page` pose un vrai dessin dans une page de Chrome, sur un Mac. `cargo test --manifest-path src-tauri/Cargo.toml` vérifie le calcul du suivi.
+
+En cas de souci : `freebrush quit` puis `freebrush --foreground` garde FreeBrush attaché au terminal, qui affiche alors les messages `[FreeBrush]` du mode sticky (fenêtres suivies, élément accroché, erreurs).
 
 ## Toile
 
@@ -336,6 +346,9 @@ src/shared/bridge.js  pont entre les pages et le cœur Rust (window.freebrush)
 src/shared/i18n.js    langues de l'app : traduit les pages, en direct
 src/lang/*.json       { « texte français de l'app » : « traduction » }, lus aussi par le cœur (src-tauri/src/i18n.rs)
 src/overlay/          calque transparent plein écran + barre d'outils
+src-tauri/src/follow.rs  mode sticky : suit le contenu d'une app et en déduit la place des dessins
+src-tauri/src/ax.rs   mode sticky : accès à l'API Accessibilité de macOS
+src/overlay/app-link.js  mode sticky : lien entre le calque et follow.rs
 src-tauri/src/pages.rs  mode sticky : exécute le module dans l'onglet affiché (AppleScript)
 src/overlay/page-module.js  mode sticky : module posé dans la page, qui y dessine
 src/overlay/page-link.js  mode sticky : lien entre le calque et ce module
