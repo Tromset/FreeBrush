@@ -11,8 +11,8 @@ t=''.join(f'<p>Ligne {i} de la page</p>' for i in range(300))
 open('/tmp/essai.html','w').write('<!doctype html><title>Essai</title><body style="font:20px sans-serif;margin:30px">'+t)
 open('/tmp/essai.txt','w').write('\n'.join(f'Ligne {i} du texte' for i in range(600)))
 PY
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=/tmp/profil --no-first-run --no-default-browser-check file:///tmp/essai.html >/dev/null 2>\&1 &
-for a in Safari TextEdit; do f=/tmp/essai.txt; [ $a = Safari ] \&\& f=/tmp/essai.html; lim 15 open -a $a $f; done; lim 10 open /usr/bin
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=/tmp/profil --no-first-run --no-default-browser-check file:///tmp/essai.html >/dev/null 2>&1 &
+for a in Safari TextEdit; do f=/tmp/essai.txt; [ $a = Safari ] && f=/tmp/essai.html; lim 15 open -a $a $f; done; lim 10 open /usr/bin
 sleep 25; echo prêt
 lim 90 /tmp/probe
 lim 10 screencapture -x "$O/fin.png"
