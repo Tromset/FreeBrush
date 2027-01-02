@@ -31,10 +31,11 @@ let w = NSWindow(contentRect: scr, styleMask: .borderless, backing: .buffered, d
 w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = NSColor(white: 0.5, alpha: 0.02); w.ignoresMouseEvents = false
 w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 DispatchQueue.global().async {
-  for (name, bundle) in [("Google Chrome", "com.google.Chrome"), ("Safari", "com.apple.Safari"), ("TextEdit", "com.apple.TextEdit"), ("Finder", "com.apple.finder"), ("Code", "com.microsoft.VSCode")] {
+  for (name, bundle) in [("Safari", "com.apple.Safari"), ("TextEdit", "com.apple.TextEdit"), ("Finder", "com.apple.finder"), ("Google Chrome", "com.google.Chrome")] {
     guard let ra = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { print("=== \(name) absent"); continue }
     ra.activate(options: []); ms(900)
     let pid = ra.processIdentifier, ax = AXUIElementCreateApplication(pid)
+    if name == "Google Chrome" { for _ in 0..<80 { if wins(pid).isEmpty { ms(500) } } }
     guard let (wid, r) = wins(pid).first else { print("=== \(name) sans fenêtre", pid, ra.isFinishedLaunching); for x in (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]).prefix(25) { print("   ", x["kCGWindowOwnerName"] ?? "", x["kCGWindowOwnerPID"] ?? "", x["kCGWindowLayer"] ?? "") }; continue }
     print("=== \(name) pid \(pid) win \(wid) \(r)")
     DispatchQueue.main.sync { w.orderFrontRegardless() }
@@ -49,16 +50,17 @@ DispatchQueue.global().async {
     if name == "Google Chrome" || name == "Code" { print("  enhanced", AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue).rawValue); ms(1500) }
     guard let e = at(ax, p) else { continue }
     let ch = chain(e); print("  final:", ch.map(desc).joined(separator: " < "))
+    CGWarpMouseCursorPosition(p); CGEvent(mouseEventSource: hid, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap); ms(200)
     let t0 = now(); for _ in 0..<50 { _ = pos(e) }; print("  lecture AX:", (now() - t0) / 50, "ms")
     var good = ""
-    for mode in ["pid", "pid51", "pid51hid", "pid51tgt", "ann", "anntgt", "ann51tgt", "flip", "flipshort", "nu-pid51", "nu-session"] {
+    for mode in ["pid", "pid51", "pid51hid", "pid51tgt", "anntgt", "flip", "flipshort", "flip-pid51", "nu-session"] {
       let flip = mode.hasPrefix("flip")
       if mode.hasPrefix("nu") { DispatchQueue.main.sync { w.orderOut(nil) }; ms(200) }
       let a = ch.map { pos($0)?.y ?? .nan }
       if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(mode == "flip" ? 60 : 0) }
       for _ in 0..<5 { wheel(pid, wid, p, -20, mode); ms(16) }
       if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = false } }
-      ms(500)
+      ms(350)
       let b = ch.map { pos($0)?.y ?? .nan }
       print("  [\(mode)] 5×-20:", zip(a, b).map { "\($1 - $0)" }.joined(separator: " "))
       if good.isEmpty && a[0] != b[0] { good = mode }
