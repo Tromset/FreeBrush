@@ -578,6 +578,7 @@ function commit() {
   if (stickyTimer || strokes.some((s) => s.pin)) stickyChanged();
   if (strokes.some(onPage)) requestPageSync();
   else clearPages();
+  syncFollow();
   updateBar();
 }
 
@@ -3307,9 +3308,10 @@ function buildEraserPop() {
 //   · la fenêtre est celle que macOS donnerait au clic (stickyHit), pas seulement la
 //     première de la liste : une fenêtre invisible posée devant ne compte plus ;
 //   · dans un navigateur, le dessin est remis à la page elle-même (page-link.js) ;
-//   · ailleurs, l'overlay garde le dessin. Il suit la fenêtre, passe sous celles de devant,
-//     se cache quand le titre change, et son défilement est mesuré image par image
-//     (scroll-match.js) pour la fenêtre au premier plan qui porte des dessins.
+//   · ailleurs, l'overlay garde le dessin. Il suit la fenêtre, passe sous celles de devant, et
+//     suit le contenu de l'app lu par l'API Accessibilité (app-link.js) ;
+//   · sans cet accord, son défilement est mesuré image par image (scroll-match.js) pour la
+//     fenêtre au premier plan qui porte des dessins, et il se cache quand le titre change.
 // Les dessins accrochés sont stockés à leur place actuelle à l'écran : on les décale
 // quand la fenêtre bouge ou défile, ce qui garde la sélection, la gomme, l'annulation…
 // ---------------------------------------------------------------------------
@@ -3343,7 +3345,8 @@ function shown(s) {
   if (s.board) return boardOn();
   if (!s.pin) return true;
   const win = winById.get(s.pin.wid);
-  return !!win && (onPage(s) ? pageShown(s) : titleMatches(s.pin, win));
+  if (!win) return false;
+  return onPage(s) ? pageShown(s) : isFollowed(s) ? followShown(s) : titleMatches(s.pin, win);
 }
 
 const inWindow = (w, p) => p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h;
@@ -3407,6 +3410,13 @@ async function resolvePin(id, c) {
     pinnedBefore = true;
     toast(win.app ? `Accroché à <kbd class="notranslate">${escapeHtml(win.app)}</kbd>` : 'Accroché à la fenêtre', 1600);
   }
+  // Un navigateur déjà autorisé reçoit le dessin dans sa page ; ailleurs, on suit le contenu
+  // de l'app. Sans l'accord Accessibilité : les anciens moyens.
+  if (await followReady()) {
+    if (win.browser && (await api.pageAccess(win.bundle, false)) === 'ok') return adoptByPage(id, win);
+    return followStroke(id);
+  }
+  if (!follow.asked) return askFollow();
   if (win.browser) return adoptByPage(id, win);
   askCapture();
 }
@@ -3440,7 +3450,19 @@ function drawPinnedRun(wid, run) {
   pctx.setTransform(1, 0, 0, 1, 0, 0);
   pctx.clearRect(0, 0, pinLayer.width, pinLayer.height);
   pctx.setTransform(T);
-  for (const s of run) drawStroke(pctx, s);
+  for (const s of run) {
+    const clip = followClip(s);
+    if (!clip) {
+      drawStroke(pctx, s);
+      continue;
+    }
+    pctx.save();
+    pctx.beginPath();
+    pctx.rect(win.x + clip[0], win.y + clip[1], clip[2], clip[3]);
+    pctx.clip();
+    drawStroke(pctx, s);
+    pctx.restore();
+  }
   // Hors de la fenêtre : rien. Puis les fenêtres de devant découpent le calque.
   pctx.save();
   pctx.globalCompositeOperation = 'destination-in';
@@ -3496,8 +3518,9 @@ function shiftStrokes(by) {
 // d'un coup juste après.
 const stickyBusy = () => !!(gesture || drag || edit || current || erasing || styleDraft);
 
+// Vrai si des dessins ont bougé (et ont été repeints).
 function syncPins() {
-  if (stickyBusy()) return;
+  if (stickyBusy()) return false;
   let moved = false;
   for (const [wid, at] of pinAt) {
     const win = winById.get(wid);
@@ -3509,14 +3532,16 @@ function syncPins() {
   }
   for (const [wid, due] of scrollDue) {
     const d = { dx: 0, dy: due.dy };
-    const same = (pin) => pin.wid === wid && !pin.page && (!pin.title || !due.title || pin.title === due.title);
+    const same = (pin) => pin.wid === wid && !pin.page && !pin.follow && (!pin.title || !due.title || pin.title === due.title);
     moved = shiftStrokes((s) => same(s.pin) && d) || moved;
   }
   scrollDue.clear();
+  moved = applyFollow() || moved;
   if (moved) {
     redraw();
     renderLive();
   }
+  return moved;
 }
 
 api.onWindows((list) => {
@@ -3537,7 +3562,7 @@ api.onWindows((list) => {
 const tracker = { wid: null, frame: null, prev: null, rows: 0, title: '', token: 0, sawScroll: false };
 
 function pickTracked() {
-  const byImage = (s) => s.pin && !onPage(s);
+  const byImage = (s) => s.pin && !onPage(s) && !isFollowed(s);
   const active = mode !== 'off' && strokes.some(byImage);
   const target = active ? windows.find((w) => strokes.some((s) => byImage(s) && s.pin.wid === w.id && shown(s))) : null;
   const wid = target ? target.id : null;
@@ -3669,20 +3694,27 @@ function stickyChanged() {
   }
 }
 
-// Molette en mode dessin avec Sticky : l'overlay s'efface sous le pointeur le temps que la
-// page défile, puis reprend la main dès que la souris bouge. L'outil ne change pas. Ce que
-// l'overlay reçoit quand même est rendu à la page du navigateur (wheelToPage).
+// Molette en mode dessin avec Sticky : l'overlay s'efface sous le pointeur le temps que l'app
+// défile, puis reprend la main dès que la souris bouge. L'outil ne change pas. Ce que
+// l'overlay reçoit quand même est rendu à l'app par le cœur ou, sans l'accord Accessibilité,
+// à la page du navigateur (wheelToPage).
 let scrollAsked = 0;
 live.addEventListener(
   'wheel',
   (e) => {
     if (wheelOnBoard(e)) return;
     if (mode !== 'draw' || !settings.sticky || state.tool === 'mouse' || edit || stickyBusy() || e.ctrlKey) return;
+    cursorEl.classList.remove('visible');
+    if (follow.ok) {
+      // Comme sur la toile : tout ce que reçoit le calque fait défiler l'app, au point près.
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+      api.scrollThrough(e.deltaX * unit, e.deltaY * unit);
+      return;
+    }
     wheelToPage(e);
     if (Date.now() - scrollAsked < 60) return;
     scrollAsked = Date.now();
-    cursorEl.classList.remove('visible');
-    api.scrollThrough();
+    api.scrollThrough(0, 0);
   },
   { passive: false }
 );

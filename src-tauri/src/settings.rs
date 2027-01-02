@@ -28,8 +28,10 @@ pub fn defaults() -> Settings {
         // Toile : feuille claire (« light ») ou sombre (« dark »).
         "boardTheme": "light",
         "showHints": true,
-        // Mode sticky : chaque dessin s'accroche à la fenêtre sous lui et suit son défilement.
-        "sticky": false,
+        // Mode sticky : chaque dessin s'accroche au contenu de l'app sous lui et le suit.
+        // « stickyEverywhere » : réglage écrit depuis que sticky marche dans toutes les apps.
+        "sticky": true,
+        "stickyEverywhere": true,
         // Tablette graphique : épaisseur selon la pression, réponse du stylet, bout gomme.
         "tabletPressure": true,
         "tabletCurve": "normal",
@@ -97,7 +99,13 @@ pub fn load(data_dir: &Path) -> Settings {
     let mut s = defaults();
     if let Ok(text) = std::fs::read_to_string(file(data_dir)) {
         if let Ok(Value::Object(saved)) = serde_json::from_str::<Value>(&text) {
+            // Avant, sticky était éteint par défaut et ne marchait qu'à moitié : il
+            // s'active une fois, puis le choix de l'utilisateur est gardé.
+            let old = !saved.contains_key("stickyEverywhere");
             for (k, v) in saved {
+                if old && k == "sticky" {
+                    continue;
+                }
                 s.insert(k, v);
             }
         }
@@ -136,6 +144,21 @@ mod tests {
         assert_eq!(s["palette"], defaults()["palette"]);
         assert_eq!(s["color"], json!("#2563eb"));
         assert_eq!(s["tool"], json!("pen"));
+    }
+
+    #[test]
+    fn active_sticky_une_seule_fois() {
+        let dir = std::env::temp_dir().join(format!("fb-sticky-{}", std::process::id()));
+        let mut s = defaults();
+        s.remove("stickyEverywhere");
+        s.insert("sticky".into(), json!(false));
+        save(&dir, &s);
+        let mut s = load(&dir);
+        assert!(bool_of(&s, "sticky"));
+        s.insert("sticky".into(), json!(false));
+        save(&dir, &s);
+        assert!(!bool_of(&load(&dir), "sticky"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

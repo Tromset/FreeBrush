@@ -215,7 +215,8 @@ async function syncPage(wid) {
 
 // La page n'a pas pu être modifiée : ces dessins restent sur l'overlay, accrochés à la fenêtre.
 function unpage(match) {
-  mapPins((s) => (onPage(s) && match(s) ? { ...s, pin: { ...s.pin, page: false } } : s));
+  mapPins((s) => (onPage(s) && match(s) ? { ...s, pin: { ...s.pin, page: false, follow: follow.ok } } : s));
+  if (follow.ok) syncFollow(); // le suivi par l'Accessibilité prend le relais
   redraw();
   renderLive();
   pickTracked();
@@ -236,7 +237,7 @@ function pageFailed(win, res, ids) {
     link.allowed.delete(win.bundle);
     accessAsked.delete(win.bundle);
   }
-  if (blocked) pageHint(win, res.error);
+  if (blocked && !follow.ok) pageHint(win, res.error);
 }
 
 function pageHint(win, why) {
@@ -297,11 +298,15 @@ async function adoptByPage(id, win) {
 async function primePage() {
   if (!settings.sticky || mode !== 'draw') return;
   link.prime = !windows.length;
+  if (!(await followReady())) return void askFollow();
   const at = pointer.x >= 0 ? pointer : { x: W / 2, y: H / 2 };
   const hit = await api.stickyHit(at.x, at.y).catch(() => null);
   const win = (hit && winById.get(hit.id)) || windowAt(at);
-  if (!win || !win.browser) return;
-  if ((await pageAccess(win)) === 'ok') requestPageSync(win.id);
+  if (!win) return;
+  api.followWake(win.id);
+  if (!win.browser || (await api.pageAccess(win.bundle, false)) !== 'ok') return;
+  link.allowed.add(win.bundle);
+  requestPageSync(win.id);
 }
 
 // Molette sur l'overlay. macOS lui laisse le premier cran d'une souris et, sur un trackpad,

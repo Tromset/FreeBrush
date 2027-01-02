@@ -6,6 +6,9 @@
 // Sur macOS, le cœur lit aussi le stylet des tablettes graphiques (pression, gomme).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod ax;
+mod follow;
 mod i18n;
 mod icons;
 #[cfg(target_os = "macos")]
@@ -57,6 +60,7 @@ pub struct WinInfo {
     pub title: String,
     /// Identifiant de l'app (« com.apple.Safari »).
     pub bundle: String,
+    pub pid: i32,
 }
 
 struct Inner {
@@ -82,6 +86,10 @@ struct Inner {
     pointer_gen: u64,
     track_gen: u64,
     scroll_gen: u64,
+    /// Le calque laisse passer la molette en ce moment.
+    scrolling: bool,
+    /// Dessins accrochés au contenu des apps : le fil qui les suit tourne.
+    following: bool,
     /// Pages qui ont reçu des dessins : (navigateur, adresse), à nettoyer en quittant.
     pages: HashSet<(String, String)>,
     tablet: TabletState,
@@ -563,39 +571,58 @@ fn screen_access(ask: bool) -> bool {
     }
 }
 
-/// Molette en mode dessin (sticky) : les clics et la molette traversent l'overlay le temps
-/// que l'app dessous défile. L'overlay reprend la main dès que le pointeur bouge, ou après
-/// un moment sans défilement.
+/// Molette en mode dessin (sticky) : l'app dessous se comporte comme la toile. Les clics et
+/// la molette traversent le calque le temps qu'elle défile, et ce que macOS garde quand même
+/// pour lui (`dx`, `dy` : le premier cran d'une souris, un geste de trackpad entier) est rendu
+/// à l'app. Le calque reprend la main dès que le pointeur bouge ou que le défilement s'arrête.
 #[tauri::command]
-fn overlay_scroll(app: AppHandle) {
+fn overlay_scroll(app: AppHandle, dx: f64, dy: f64) {
     #[cfg(target_os = "macos")]
     {
-        const IDLE_MS: u64 = 900;
         const SETTLE_MS: u64 = 160;
         let Some(ov) = overlay(&app) else { return };
+        let trusted = ax::trusted(false);
+        // Ce qui revient au calque est rendu à l'app : pas besoin de le laisser longtemps absent.
+        let idle = if trusted { 300 } else { 900 };
         let gen = {
             let mut st = state(&app);
             if st.mode != Mode::Draw || st.mouse_mode {
                 return;
             }
+            if trusted {
+                macos::add_scroll(dx, dy);
+            }
+            SCROLL_ASKED.store(macos::now_ms(), Ordering::Relaxed);
+            if st.scrolling {
+                return;
+            }
+            st.scrolling = true;
             st.scroll_gen += 1;
             st.scroll_gen
         };
         let _ = ov.set_ignore_cursor_events(true);
-        let asked = macos::now_ms();
         std::thread::spawn(move || {
             let mut at = macos::mouse_location();
-            let mut seen = asked;
+            let mut seen = 0;
+            // Le temps que macOS sache que le calque laisse passer la molette.
+            std::thread::sleep(Duration::from_millis(30));
             loop {
-                std::thread::sleep(Duration::from_millis(25));
                 {
-                    let st = state(&app);
-                    // Une demande plus récente, un autre mode : à eux de décider.
-                    if st.scroll_gen != gen || st.mode != Mode::Draw || st.mouse_mode {
+                    let mut st = state(&app);
+                    // Un autre mode, une demande plus récente : à eux de décider.
+                    if st.scroll_gen != gen {
+                        return;
+                    }
+                    if st.mode != Mode::Draw || st.mouse_mode {
+                        st.scrolling = false;
+                        macos::drop_scroll();
+                        drop(st);
+                        macos::end_scroll();
                         return;
                     }
                 }
-                let last = macos::last_scroll().max(asked);
+                macos::flush_scroll();
+                let last = macos::last_scroll().max(SCROLL_ASKED.load(Ordering::Relaxed));
                 if last != seen {
                     seen = last;
                     at = macos::mouse_location();
@@ -605,16 +632,126 @@ fn overlay_scroll(app: AppHandle) {
                     (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) > 5.0,
                     _ => false,
                 };
-                if quiet > IDLE_MS || (moved && quiet > SETTLE_MS) {
+                if quiet > idle || (moved && quiet > SETTLE_MS) {
                     break;
                 }
+                std::thread::sleep(Duration::from_millis(8));
             }
+            macos::end_scroll();
+            state(&app).scrolling = false;
             let _ = ov.set_ignore_cursor_events(false);
             send_overlay(&app, "overlay:scrolled", Value::Null);
         });
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = app;
+    let _ = (app, dx, dy);
+}
+
+#[cfg(target_os = "macos")]
+static SCROLL_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+// ---------------------------------------------------------------------------
+// Mode sticky dans n'importe quelle app : le dessin suit son contenu (voir follow.rs)
+// ---------------------------------------------------------------------------
+/// Accord Accessibilité ; `ask` : macOS pose la question.
+#[tauri::command]
+fn follow_access(ask: bool) -> bool {
+    #[cfg(target_os = "macos")]
+    return ax::trusted(ask);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = ask;
+        false
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn window_by_id(app: &AppHandle, wid: u32) -> Option<WinInfo> {
+    state(app).windows.iter().find(|w| w.id == wid).cloned()
+}
+
+/// Prévient une app qu'on va suivre son contenu (Chrome met un moment à le décrire).
+#[tauri::command]
+async fn follow_wake(app: AppHandle, wid: u32) {
+    #[cfg(target_os = "macos")]
+    if let Some(win) = window_by_id(&app, wid) {
+        let _ = tauri::async_runtime::spawn_blocking(move || follow::wake(&win)).await;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, wid);
+}
+
+/// Accroche un dessin à ce qui est sous son centre (x, y, en points du calque). Faux : rien
+/// n'y défile, il suit seulement la fenêtre.
+#[tauri::command]
+async fn follow_add(app: AppHandle, id: u64, rev: u64, wid: u32, x: f64, y: f64) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Some((ox, oy, _)) = state(&app).overlay_screen else { return false };
+        let Some(win) = window_by_id(&app, wid) else { return false };
+        macos::KEEP_SCROLLS.store(true, Ordering::Relaxed);
+        let ok = tauri::async_runtime::spawn_blocking(move || follow::anchor(id, rev, win, x + ox, y + oy))
+            .await
+            .unwrap_or(false);
+        if ok {
+            spawn_follow(&app);
+        }
+        ok
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, id, rev, wid, x, y);
+        false
+    }
+}
+
+#[tauri::command]
+async fn follow_drop(ids: Vec<u64>) {
+    #[cfg(target_os = "macos")]
+    let _ = tauri::async_runtime::spawn_blocking(move || follow::forget(&ids)).await;
+    #[cfg(not(target_os = "macos"))]
+    let _ = ids;
+}
+
+/// Relit la position du contenu : 120 fois par seconde pendant un défilement, 25 au repos.
+#[cfg(target_os = "macos")]
+fn spawn_follow(app: &AppHandle) {
+    {
+        let mut st = state(app);
+        if st.following {
+            return;
+        }
+        st.following = true;
+    }
+    macos::KEEP_SCROLLS.store(true, Ordering::Relaxed);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut pages = follow::PageCache::new();
+        let mut last_move = 0;
+        loop {
+            let windows = {
+                let mut st = state(&app);
+                if follow::empty() {
+                    st.following = false;
+                    macos::KEEP_SCROLLS.store(false, Ordering::Relaxed);
+                    return;
+                }
+                if st.mode == Mode::Off {
+                    Vec::new()
+                } else {
+                    st.windows.clone()
+                }
+            };
+            let (moves, busy) = follow::tick(&windows, &mut pages);
+            let now = macos::now_ms();
+            if !moves.is_empty() {
+                last_move = now;
+                send_overlay(&app, "follow:moves", json!(moves));
+            }
+            let fast = busy || now.saturating_sub(macos::last_scroll().max(last_move)) < 600;
+            std::thread::sleep(Duration::from_millis(if fast { 8 } else { 40 }));
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1345,6 +1482,10 @@ fn main() {
             sticky_hit,
             screen_access,
             overlay_scroll,
+            follow_access,
+            follow_wake,
+            follow_add,
+            follow_drop,
             page_access,
             page_run,
             page_send,
@@ -1382,6 +1523,8 @@ fn main() {
                 pointer_gen: 0,
                 track_gen: 0,
                 scroll_gen: 0,
+                scrolling: false,
+                following: false,
                 pages: HashSet::new(),
                 tablet: TabletState::default(),
             })));

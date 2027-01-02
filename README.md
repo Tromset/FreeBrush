@@ -73,7 +73,7 @@ Le même tuto, animé, est dans l'app : ouvre FreeBrush et clique sur l'onglet *
 | `T`    | texte                                     |
 | `E`    | gomme (encore `E` : change de mode)       |
 | `K`    | couleurs                                  |
-| `S`    | sticky : le dessin colle à la fenêtre     |
+| `S`    | sticky : le dessin suit le défilement     |
 | `B`    | toile claire ou sombre, avec des images   |
 | `M`    | souris : cliquer sans quitter le dessin   |
 | `⌘Z`   | annuler                                   |

@@ -52,6 +52,7 @@
     'overlay:windows': (list) => fire('windows', list),
     'overlay:pointer': pointer,
     'overlay:scrolled': () => fire('scrolled'),
+    'follow:moves': (list) => fire('follow', list),
     'sticky:frame': (f) => fire('frame', f),
     'tablet:sample': (t) => fire('tablet', t),
     'tablet:status': (t) => fire('tabletStatus', t),
@@ -119,8 +120,16 @@
     // Autorisation « Enregistrement de l'écran » ; ask : macOS pose la question.
     screenAccess: (ask) => invoke('screen_access', { ask }),
     // Molette en mode dessin : la page dessous défile, puis on est prévenu.
-    scrollThrough: () => invoke('overlay_scroll'),
+    // dx, dy : ce que le calque a reçu à sa place, à lui rendre.
+    scrollThrough: (dx, dy) => invoke('overlay_scroll', { dx, dy }),
     onScrolled: (cb) => on('scrolled', cb),
+    // Sticky dans n'importe quelle app (Accessibilité) : suit le contenu sous un dessin.
+    followAccess: (ask) => invoke('follow_access', { ask: !!ask }),
+    followWake: (wid) => invoke('follow_wake', { wid }),
+    followAdd: (id, rev, wid, x, y) => invoke('follow_add', { id, rev, wid, x, y }),
+    followDrop: (ids) => invoke('follow_drop', { ids }),
+    // [{ id, rev, x, y, show, clip }] : déplacement depuis l'accroche.
+    onFollow: (cb) => on('follow', cb),
     // Navigateurs : exécute un script dans l'onglet affiché par la fenêtre à ce cadre.
     // Répond ce que rend le script, ou { error: 'js-off' | 'denied' | 'window' | 'other' }.
     pageRun: (bundle, frame, js, strict) => invoke('page_run', { bundle, frame, js, strict }),

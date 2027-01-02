@@ -19,7 +19,8 @@ use core_graphics::window::{
     kCGWindowListOptionOnScreenOnly,
 };
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use crate::WinInfo;
 
@@ -85,6 +86,7 @@ pub fn window_list() -> Vec<WinInfo> {
             app: text(&d, "kCGWindowOwnerName"),
             title: text(&d, "kCGWindowName"),
             bundle: bundle_of(pid as i32),
+            pid: pid as i32,
         });
     }
     out
@@ -96,7 +98,6 @@ fn bundle_of(pid: i32) -> String {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
     use std::collections::HashMap;
-    use std::sync::Mutex;
     static CACHE: Mutex<Option<HashMap<i32, String>>> = Mutex::new(None);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let cache = cache.get_or_insert_with(HashMap::new);
@@ -195,21 +196,176 @@ pub fn last_scroll() -> u64 {
     LAST_SCROLL.load(Ordering::Relaxed)
 }
 
-/// Note l'heure des défilements destinés aux autres apps (aucune autorisation nécessaire
-/// pour la souris). À appeler une fois, depuis le fil principal.
+/// Défilement reçu par une autre app.
+#[derive(Clone, Copy, Debug)]
+pub struct Scroll {
+    pub time: u64,
+    /// Pointeur, en points de l'écran.
+    pub at: (f64, f64),
+    /// Déplacement attendu du contenu, en points.
+    pub by: (f64, f64),
+    /// Trackpad ou molette fine ; sinon, crans d'une souris.
+    pub precise: bool,
+}
+
+static SCROLLS: Mutex<Vec<Scroll>> = Mutex::new(Vec::new());
+/// Des dessins sont accrochés à des apps : les défilements les intéressent.
+pub static KEEP_SCROLLS: AtomicBool = AtomicBool::new(false);
+
+pub fn take_scrolls() -> Vec<Scroll> {
+    std::mem::take(&mut *SCROLLS.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+// Marque des événements envoyés par FreeBrush.
+const OWN_SCROLL: i64 = 0x4652_4545;
+
+/// Défilement à rendre à l'app sous le calque, en points (sens du DOM : positif vers le bas).
+static DUE: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0));
+
+pub fn add_scroll(dx: f64, dy: f64) {
+    let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
+    due.0 += dx;
+    due.1 += dy;
+}
+
+/// Un geste de défilement est ouvert dans l'app.
+static GESTURE: AtomicBool = AtomicBool::new(false);
+// Étapes d'un geste (kCGScrollPhase…).
+const BEGAN: i64 = 1;
+const CHANGED: i64 = 2;
+const ENDED: i64 = 4;
+
+fn post_scroll(dx: f64, dy: f64, phase: i64) {
+    use core_graphics::event::{CGEvent, CGEventTapLocation, EventField, ScrollEventUnit};
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    const SCROLL_PHASE: u32 = 99;
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::Private) else {
+        return;
+    };
+    let Ok(ev) = CGEvent::new_scroll_event(source, ScrollEventUnit::PIXEL, 2, -dy as i32, -dx as i32, 0) else {
+        return;
+    };
+    ev.set_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS, 1);
+    ev.set_integer_value_field(SCROLL_PHASE, phase);
+    ev.set_integer_value_field(EventField::EVENT_SOURCE_USER_DATA, OWN_SCROLL);
+    ev.post(CGEventTapLocation::Session);
+}
+
+/// Envoie ce qui attend à la fenêtre sous le pointeur : le calque doit laisser passer la
+/// molette à ce moment-là. Demande l'accord Accessibilité.
+///
+/// C'est un vrai geste, avec son début et sa fin : quand le calque s'efface au milieu d'un
+/// geste de trackpad, l'app en reçoit parfois la suite, et Chrome l'ignore sans son début.
+pub fn flush_scroll() {
+    let (dx, dy) = {
+        let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
+        let whole = (due.0.trunc(), due.1.trunc());
+        due.0 -= whole.0;
+        due.1 -= whole.1;
+        whole
+    };
+    if dx == 0.0 && dy == 0.0 {
+        return;
+    }
+    let open = GESTURE.swap(true, Ordering::Relaxed);
+    post_scroll(dx, dy, if open { CHANGED } else { BEGAN });
+}
+
+/// Fin du geste envoyé à l'app.
+pub fn end_scroll() {
+    if GESTURE.swap(false, Ordering::Relaxed) {
+        post_scroll(0.0, 0.0, ENDED);
+    }
+}
+
+/// Oublie ce qui n'est pas parti.
+pub fn drop_scroll() {
+    *DUE.lock().unwrap_or_else(|e| e.into_inner()) = (0.0, 0.0);
+}
+
+/// Note les défilements destinés aux autres apps (aucune autorisation nécessaire pour la
+/// souris), et retient ceux de FreeBrush qui reviendraient au calque. À appeler une fois,
+/// depuis le fil principal.
 pub fn watch_scroll() {
     use block2::RcBlock;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
     const SCROLL_WHEEL: u64 = 22;
-    let handler = RcBlock::new(|_ev: *mut AnyObject| LAST_SCROLL.store(now_ms(), Ordering::Relaxed));
-    unsafe {
-        let _monitor: *mut AnyObject = msg_send![
-            class!(NSEvent),
-            addGlobalMonitorForEventsMatchingMask: 1u64 << SCROLL_WHEEL,
-            handler: &*handler
-        ];
+    // Un cran vaut 40 points dans Chrome ; les autres apps n'en ont pas besoin (follow.rs).
+    const NOTCH: f64 = 40.0;
+    const NS_ENDED: usize = 8;
+    unsafe fn deltas(ev: *mut AnyObject) -> (f64, f64, bool) {
+        let dx: f64 = msg_send![ev, scrollingDeltaX];
+        let dy: f64 = msg_send![ev, scrollingDeltaY];
+        let precise: bool = msg_send![ev, hasPreciseScrollingDeltas];
+        (dx, dy, precise)
     }
+    let handler = RcBlock::new(|ev: *mut AnyObject| {
+        let time = now_ms();
+        LAST_SCROLL.store(time, Ordering::Relaxed);
+        // Le doigt a quitté le trackpad : l'app a reçu la fin du geste, le prochain envoi en ouvre un.
+        let phase: usize = if ev.is_null() { 0 } else { unsafe { msg_send![ev, phase] } };
+        if phase == NS_ENDED {
+            GESTURE.store(false, Ordering::Relaxed);
+        }
+        if ev.is_null() || !KEEP_SCROLLS.load(Ordering::Relaxed) {
+            return;
+        }
+        let (dx, dy, precise) = unsafe { deltas(ev) };
+        let k = if precise { 1.0 } else { NOTCH };
+        let (Some(at), true) = (mouse_location(), dx != 0.0 || dy != 0.0) else {
+            return;
+        };
+        let mut list = SCROLLS.lock().unwrap_or_else(|e| e.into_inner());
+        if list.len() < 500 {
+            list.push(Scroll {
+                time,
+                at,
+                by: (dx * k, dy * k),
+                precise,
+            });
+        }
+    });
+    // Un envoi parti avant que le calque s'efface lui revient : sans ce tri, il repartirait
+    // sans fin. On le remet en attente, l'app le recevra juste après.
+    let own = RcBlock::new(|ev: *mut AnyObject| -> *mut AnyObject {
+        if ev.is_null() {
+            return ev;
+        }
+        unsafe {
+            let cg: *const CGEventOpaque = msg_send![ev, CGEvent];
+            if cg.is_null() || CGEventGetIntegerValueField(cg, 42) != OWN_SCROLL {
+                return ev;
+            }
+            let (dx, dy, _) = deltas(ev);
+            add_scroll(-dx, -dy);
+            GESTURE.store(false, Ordering::Relaxed);
+        }
+        std::ptr::null_mut()
+    });
+    unsafe {
+        let mask = 1u64 << SCROLL_WHEEL;
+        let _monitor: *mut AnyObject =
+            msg_send![class!(NSEvent), addGlobalMonitorForEventsMatchingMask: mask, handler: &*handler];
+        let _monitor: *mut AnyObject =
+            msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*own];
+    }
+}
+
+/// CGEvent, tel que NSEvent le rend.
+#[repr(C)]
+struct CGEventOpaque {
+    _private: [u8; 0],
+}
+
+unsafe impl objc2::encode::RefEncode for CGEventOpaque {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__CGEvent", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventGetIntegerValueField(event: *const CGEventOpaque, field: u32) -> i64;
 }
 
 // ---------------------------------------------------------------------------
