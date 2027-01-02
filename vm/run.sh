@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
-O="$PWD/vm-out"; mkdir -p "$O"; swiftc -O vm/probe.swift -o /tmp/probe || exit 1
+O="$PWD/vm-out"; mkdir -p "$O"
+lim(){ perl -e 'alarm shift; exec @ARGV' "$@"; }
+swiftc -O vm/probe.swift -o /tmp/probe || exit 1
 ls /Applications | tr '\n' ' '
 P=/tmp/profil/Default; mkdir -p "$P"; echo '{"browser":{"allow_javascript_apple_events":true}}' > "$P/Preferences"
 defaults write com.apple.Safari AllowJavaScriptFromAppleEvents -bool true; defaults write com.apple.Safari IncludeDevelopMenu -bool true
@@ -9,8 +11,9 @@ t=''.join(f'<p>Ligne {i} de la page</p>' for i in range(300))
 open('/tmp/essai.html','w').write('<!doctype html><title>Essai</title><body style="font:20px sans-serif;margin:30px">'+t)
 open('/tmp/essai.txt','w').write('\n'.join(f'Ligne {i} du texte' for i in range(600)))
 PY
-open -a "Google Chrome" --args --user-data-dir=/tmp/profil --no-first-run --no-default-browser-check file:///tmp/essai.html
-open -a Safari file:///tmp/essai.html; open -a TextEdit /tmp/essai.txt; open /usr/bin; open -a "Visual Studio Code" /tmp/essai.txt 2>/dev/null
-sleep 25; (osascript -e 'tell application "Finder" to set current view of front window to list view' 2>&1 & p=$!; sleep 5; kill $p 2>/dev/null)
-/tmp/probe & B=$!; ( sleep 100; kill $B 2>/dev/null ) & wait $B
-screencapture -x "$O/fin.png"
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=/tmp/profil --no-first-run --no-default-browser-check file:///tmp/essai.html >/dev/null 2>\&1 &
+for a in Safari TextEdit; do f=/tmp/essai.txt; [ $a = Safari ] \&\& f=/tmp/essai.html; lim 15 open -a $a $f; done; lim 10 open /usr/bin
+sleep 25; echo prêt
+lim 90 /tmp/probe
+lim 10 screencapture -x "$O/fin.png"
+pkill -9 -f "Google Chrome"; pkill -9 Safari; exit 0
