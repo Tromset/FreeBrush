@@ -14,12 +14,15 @@ func wins(_ pid: pid_t) -> [(Int, CGRect)] {
   return l.filter { ($0["kCGWindowOwnerPID"] as! Int) == Int(pid) && ($0["kCGWindowLayer"] as! Int) == 0 }.map { ($0["kCGWindowNumber"] as! Int, CGRect(dictionaryRepresentation: $0["kCGWindowBounds"] as! CFDictionary)!) }.filter { $0.1.height > 100 }
 }
 let src = CGEventSource(stateID: .privateState)
+let hid = CGEventSource(stateID: .hidSystemState)
 func wheel(_ pid: pid_t, _ wid: Int, _ p: CGPoint, _ dy: Int32, _ mode: String) {
-  let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: 0, wheel3: 0)!
+  let e = CGEvent(scrollWheelEvent2Source: mode.contains("hid") ? hid : src, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: 0, wheel3: 0)!
   e.location = p
   e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-  if mode.contains("win") { e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(wid)); e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(wid)) }
-  if mode.contains("pid") { e.postToPid(pid) } else { e.post(tap: .cgSessionEventTap) }
+  e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(wid)); e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(wid))
+  if mode.contains("51") { e.setIntegerValueField(CGEventField(rawValue: 51)!, value: Int64(wid)) }
+  if mode.contains("tgt") { e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid)) }
+  if mode.contains("pid") { e.postToPid(pid) } else if mode.contains("ann") { e.post(tap: .cgAnnotatedSessionEventTap) } else { e.post(tap: .cgSessionEventTap) }
 }
 let args = CommandLine.arguments
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
@@ -32,7 +35,7 @@ DispatchQueue.global().async {
     guard let ra = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { print("=== \(name) absent"); continue }
     ra.activate(options: []); ms(900)
     let pid = ra.processIdentifier, ax = AXUIElementCreateApplication(pid)
-    guard let (wid, r) = wins(pid).first else { print("=== \(name) sans fenêtre"); continue }
+    guard let (wid, r) = wins(pid).first else { print("=== \(name) sans fenêtre", pid, ra.isFinishedLaunching); for x in (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]).prefix(25) { print("   ", x["kCGWindowOwnerName"] ?? "", x["kCGWindowOwnerPID"] ?? "", x["kCGWindowLayer"] ?? "") }; continue }
     print("=== \(name) pid \(pid) win \(wid) \(r)")
     DispatchQueue.main.sync { w.orderFrontRegardless() }
     DispatchQueue.main.sync { NSApp.activate(ignoringOtherApps: true) }
@@ -47,21 +50,35 @@ DispatchQueue.global().async {
     guard let e = at(ax, p) else { continue }
     let ch = chain(e); print("  final:", ch.map(desc).joined(separator: " < "))
     let t0 = now(); for _ in 0..<50 { _ = pos(e) }; print("  lecture AX:", (now() - t0) / 50, "ms")
-    for mode in ["pid", "pid+win"] {
-      let a = ch.map { pos($0)?.y ?? .nan }; 
+    var good = ""
+    for mode in ["pid", "pid51", "pid51hid", "pid51tgt", "ann", "anntgt", "ann51tgt", "flip", "flipshort", "nu-pid51", "nu-session"] {
+      let flip = mode.hasPrefix("flip")
+      if mode.hasPrefix("nu") { DispatchQueue.main.sync { w.orderOut(nil) }; ms(200) }
+      let a = ch.map { pos($0)?.y ?? .nan }
+      if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(mode == "flip" ? 60 : 0) }
       for _ in 0..<5 { wheel(pid, wid, p, -20, mode); ms(16) }
-      ms(900)
-      let b = ch.map { pos($0)?.y ?? .nan }; 
+      if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = false } }
+      ms(500)
+      let b = ch.map { pos($0)?.y ?? .nan }
       print("  [\(mode)] 5×-20:", zip(a, b).map { "\($1 - $0)" }.joined(separator: " "))
+      if good.isEmpty && a[0] != b[0] { good = mode }
     }
+    DispatchQueue.main.sync { w.orderFrontRegardless() }
+    if let sa = ch.first(where: { role($0) == "AXScrollArea" }), let sb = attr(sa, "AXVerticalScrollBar") {
+      let bar = sb as! AXUIElement; let v = attr(bar, "AXValue") as? Double ?? -1; let a = pos(e)?.y ?? 0
+      let r = AXUIElementSetAttributeValue(bar, "AXValue" as CFString, (v + 0.02) as CFNumber).rawValue; ms(300)
+      print("  ascenseur", v, "→", attr(bar, "AXValue") as? Double ?? -1, "err", r, "déplacé", (pos(e)?.y ?? 0) - a)
+    } else { print("  pas d'ascenseur") }
+    if good.hasPrefix("flip") || good.hasPrefix("nu") { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(60) }
+    print("  mode retenu", good)
     // retard : position lue toutes les ~5 ms pendant 30 crans de 8 px
     var log: [String] = []; let y0 = pos(e)?.y ?? 0, s0 = now(); var sent = 0, last = Double.nan
-    DispatchQueue.global().async { for _ in 0..<30 { wheel(pid, wid, p, -8, "pid+win"); sent += 8; ms(16) } }
+    DispatchQueue.global().async { for _ in 0..<30 { wheel(pid, wid, p, -8, good); sent += 8; ms(16) } }
     while now() - s0 < 1100 { let y = Double((pos(e)?.y ?? 0) - y0); if y != last { log.append("\(Int(now() - s0))ms:\(Int(-y))/\(sent)"); last = y }; ms(4) }
     print("  retard (lu/envoyé):", log.joined(separator: " "))
     // fond vide et autres points
     for q in [CGPoint(x: r.maxX - 60, y: r.midY + 7), CGPoint(x: r.midX, y: r.maxY - 30), CGPoint(x: r.midX, y: r.minY + 20)] { if let e = at(ax, q) { print("  point \(Int(q.x)),\(Int(q.y)):", chain(e).prefix(5).map(desc).joined(separator: " < ")) } }
-    DispatchQueue.main.sync { w.orderOut(nil) }
+    DispatchQueue.main.sync { w.ignoresMouseEvents = false; w.orderOut(nil) }
   }
   exit(0)
 }
