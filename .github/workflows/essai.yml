@@ -1,4 +1,4 @@
-# Temporaire : essai dans une VM macOS. Supprimé avant la pull request.
+# Temporaire : essai de l'app dans une VM macOS. Supprimé avant la pull request.
 name: Essai VM
 on:
   push:
@@ -11,11 +11,18 @@ concurrency:
 jobs:
   essai:
     runs-on: macos-15-intel
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - run: npm ci --no-audit --no-fund
+      - run: cargo test --manifest-path src-tauri/Cargo.toml 2>&1 | tail -40
+      - run: npx tauri build --debug --no-bundle 2>&1 | tail -15
       - run: bash vm/run.sh
-        timeout-minutes: 4
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
