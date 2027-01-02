@@ -24,63 +24,57 @@ func wheel(_ pid: pid_t, _ wid: Int, _ p: CGPoint, _ dy: Int32, _ mode: String) 
   if mode.contains("tgt") { e.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid)) }
   if mode.contains("pid") { e.postToPid(pid) } else if mode.contains("ann") { e.post(tap: .cgAnnotatedSessionEventTap) } else { e.post(tap: .cgSessionEventTap) }
 }
-let args = CommandLine.arguments
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
 let scr = NSScreen.screens[0].frame
 let w = NSWindow(contentRect: scr, styleMask: .borderless, backing: .buffered, defer: false)
 w.level = .screenSaver; w.isOpaque = false; w.backgroundColor = NSColor(white: 0.5, alpha: 0.02); w.ignoresMouseEvents = false
 w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+var seen = (0.0, 0, 0.0), own = (0.0, 0)
+NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { e in seen.0 += e.scrollingDeltaY; seen.1 += 1; if e.hasPreciseScrollingDeltas { seen.2 += 1 } }
+NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in own.0 += e.scrollingDeltaY; own.1 += 1; return e }
+func full(_ e: AXUIElement) -> String { "\(Int(pos(e)?.y ?? -9999))+\(Int(size(e)?.height ?? -1))" }
 DispatchQueue.global().async {
-  for (name, bundle) in [("Safari", "com.apple.Safari"), ("TextEdit", "com.apple.TextEdit"), ("Finder", "com.apple.finder"), ("Google Chrome", "com.google.Chrome")] {
+  let all = [("Safari", "com.apple.Safari"), ("Google Chrome", "com.google.Chrome"), ("Firefox", "org.mozilla.firefox")]
+  for (name, bundle) in all {
     guard let ra = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first else { print("=== \(name) absent"); continue }
-    ra.activate(options: []); ms(900)
+    for (_, b) in all + [("", "com.apple.finder")] where b != bundle { NSRunningApplication.runningApplications(withBundleIdentifier: b).first?.hide() }
+    ra.unhide(); ra.activate(options: [.activateIgnoringOtherApps])
     let pid = ra.processIdentifier, ax = AXUIElementCreateApplication(pid)
-    if name == "Google Chrome" { for _ in 0..<80 { if wins(pid).isEmpty { ms(500) } } }
-    guard let (wid, r) = wins(pid).first else { print("=== \(name) sans fenêtre", pid, ra.isFinishedLaunching); for x in (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]).prefix(25) { print("   ", x["kCGWindowOwnerName"] ?? "", x["kCGWindowOwnerPID"] ?? "", x["kCGWindowLayer"] ?? "") }; continue }
+    for _ in 0..<50 { if wins(pid).isEmpty { ms(400) } }
+    ms(800)
+    guard let (wid, r) = wins(pid).first else { print("=== \(name) sans fenêtre"); continue }
     print("=== \(name) pid \(pid) win \(wid) \(r)")
-    DispatchQueue.main.sync { w.orderFrontRegardless() }
-    DispatchQueue.main.sync { NSApp.activate(ignoringOtherApps: true) }
-    ms(300)
+    DispatchQueue.main.sync { w.ignoresMouseEvents = false; w.orderFrontRegardless(); NSApp.activate(ignoringOtherApps: true) }
     let p = CGPoint(x: r.midX - 40, y: r.midY)
-    AXUIElementSetMessagingTimeout(ax, 1)
-    if let e = at(ax, p) { print("  avant réveil:", chain(e).map(desc).joined(separator: " < ")) }
+    CGWarpMouseCursorPosition(p); CGEvent(mouseEventSource: hid, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
     print("  manual", AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue).rawValue)
-    ms(1200)
-    if let e = at(ax, p) { print("  +manual:", chain(e).prefix(4).map(desc).joined(separator: " < ")) }
-    if name == "Google Chrome" || name == "Code" { print("  enhanced", AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue).rawValue); ms(1500) }
+    let t1 = now(); for _ in 0..<14 { if let e = at(ax, p) { print("  +\(Int(now() - t1))ms", chain(e).prefix(3).map(desc).joined(separator: " < ")) }; ms(120) }
     guard let e = at(ax, p) else { continue }
-    let ch = chain(e); print("  final:", ch.map(desc).joined(separator: " < "))
-    CGWarpMouseCursorPosition(p); CGEvent(mouseEventSource: hid, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap); ms(200)
-    let t0 = now(); for _ in 0..<50 { _ = pos(e) }; print("  lecture AX:", (now() - t0) / 50, "ms")
-    var good = ""
-    for mode in ["pid", "pid51", "pid51hid", "pid51tgt", "anntgt", "flip", "flipshort", "flip-pid51", "nu-session"] {
-      let flip = mode.hasPrefix("flip")
-      if mode.hasPrefix("nu") { DispatchQueue.main.sync { w.orderOut(nil) }; ms(200) }
-      let a = ch.map { pos($0)?.y ?? .nan }
-      if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(mode == "flip" ? 60 : 0) }
-      for _ in 0..<5 { wheel(pid, wid, p, -20, mode); ms(16) }
-      if flip { DispatchQueue.main.sync { w.ignoresMouseEvents = false } }
-      ms(350)
-      let b = ch.map { pos($0)?.y ?? .nan }
-      print("  [\(mode)] 5×-20:", zip(a, b).map { "\($1 - $0)" }.joined(separator: " "))
-      if good.isEmpty && a[0] != b[0] { good = mode }
+    print("  url", chain(e).first(where: { role($0) == "AXWebArea" }).flatMap { attr($0, "AXURL") } ?? "nil" as CFString)
+    DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(60)
+    func trace(_ label: String, _ n: Int, _ dy: Int32, _ wait: Double) {
+      var log: [String] = []; let y0 = Int(pos(e)?.y ?? 0), s0 = now(); var sent = 0, last = ""; seen = (0, 0, 0)
+      DispatchQueue.global().async { for _ in 0..<n { wheel(pid, wid, p, dy, "session"); sent += Int(dy); ms(16) } }
+      while now() - s0 < wait { let y = full(e); if y != last { log.append("\(Int(now() - s0)):\(y)|\(y0 + sent)"); last = y }; ms(5) }
+      print("  \(label) ms:lu+h|attendu", log.joined(separator: " ")); print("   moniteur", seen)
     }
-    DispatchQueue.main.sync { w.orderFrontRegardless() }
-    if let sa = ch.first(where: { role($0) == "AXScrollArea" }), let sb = attr(sa, "AXVerticalScrollBar") {
-      let bar = sb as! AXUIElement; let v = attr(bar, "AXValue") as? Double ?? -1; let a = pos(e)?.y ?? 0
-      let r = AXUIElementSetAttributeValue(bar, "AXValue" as CFString, (v + 0.02) as CFNumber).rawValue; ms(300)
-      print("  ascenseur", v, "→", attr(bar, "AXValue") as? Double ?? -1, "err", r, "déplacé", (pos(e)?.y ?? 0) - a)
-    } else { print("  pas d'ascenseur") }
-    if good.hasPrefix("flip") || good.hasPrefix("nu") { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(60) }
-    print("  mode retenu", good)
-    // retard : position lue toutes les ~5 ms pendant 30 crans de 8 px
-    var log: [String] = []; let y0 = pos(e)?.y ?? 0, s0 = now(); var sent = 0, last = Double.nan
-    DispatchQueue.global().async { for _ in 0..<30 { wheel(pid, wid, p, -8, good); sent += 8; ms(16) } }
-    while now() - s0 < 1100 { let y = Double((pos(e)?.y ?? 0) - y0); if y != last { log.append("\(Int(now() - s0))ms:\(Int(-y))/\(sent)"); last = y }; ms(4) }
-    print("  retard (lu/envoyé):", log.joined(separator: " "))
-    // fond vide et autres points
-    for q in [CGPoint(x: r.maxX - 60, y: r.midY + 7), CGPoint(x: r.midX, y: r.maxY - 30), CGPoint(x: r.midX, y: r.minY + 20)] { if let e = at(ax, q) { print("  point \(Int(q.x)),\(Int(q.y)):", chain(e).prefix(5).map(desc).joined(separator: " < ")) } }
-    DispatchQueue.main.sync { w.ignoresMouseEvents = false; w.orderOut(nil) }
+    trace("lent", 20, -8, 900); trace("loin", 25, -40, 1300); trace("retour", 25, 40, 1300); trace("haut dépassé", 20, 40, 900)
+    if let e2 = at(ax, p) { print("  hit après", desc(e2), desc(at(ax, p)!)) }
+    // crans de souris
+    let b = full(e); seen = (0, 0, 0)
+    for _ in 0..<3 { CGEvent(scrollWheelEvent2Source: hid, units: .line, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap); ms(60) }; ms(900)
+    print("  3 crans:", b, "→", full(e), "moniteur", seen)
+    // geste de trackpad commencé sur le calque, relayé en pixels pendant que le calque s'efface
+    DispatchQueue.main.sync { w.ignoresMouseEvents = false; own = (0, 0) }; ms(150)
+    let c = full(e); seen = (0, 0, 0)
+    for i in 0...20 {
+      let g = CGEvent(scrollWheelEvent2Source: hid, units: .pixel, wheelCount: 1, wheel1: i == 20 ? 0 : -10, wheel2: 0, wheel3: 0)!
+      g.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1); g.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : (i == 20 ? 4 : 2)); g.post(tap: .cghidEventTap); ms(8)
+      if i == 0 { DispatchQueue.main.sync { w.ignoresMouseEvents = true }; ms(40) }
+      if i < 20 { wheel(pid, wid, p, -10, "session") }; ms(8)
+    }
+    ms(900); print("  trackpad+relais (200 voulus):", c, "→", full(e), "calque a reçu", own, "moniteur", seen)
+    DispatchQueue.main.sync { w.orderOut(nil) }
   }
   exit(0)
 }
