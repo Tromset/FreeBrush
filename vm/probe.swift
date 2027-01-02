@@ -21,10 +21,6 @@ func wheel(_ pid: pid_t, _ wid: Int, _ p: CGPoint, _ dy: Int32, _ mode: String) 
   if mode.contains("win") { e.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(wid)); e.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(wid)) }
   if mode.contains("pid") { e.postToPid(pid) } else { e.post(tap: .cgSessionEventTap) }
 }
-func js(_ app: String) -> String {
-  let s = app == "Safari" ? "tell application \"Safari\" to do JavaScript \"''+scrollY\" in current tab of front window" : "tell application \"Google Chrome\" to execute active tab of front window javascript \"''+scrollY\""
-  var err: NSDictionary?; return NSAppleScript(source: s)?.executeAndReturnError(&err).stringValue ?? "js?"
-}
 let args = CommandLine.arguments
 let app = NSApplication.shared; app.setActivationPolicy(.accessory)
 let scr = NSScreen.screens[0].frame
@@ -52,11 +48,11 @@ DispatchQueue.global().async {
     let ch = chain(e); print("  final:", ch.map(desc).joined(separator: " < "))
     let t0 = now(); for _ in 0..<50 { _ = pos(e) }; print("  lecture AX:", (now() - t0) / 50, "ms")
     for mode in ["pid", "pid+win"] {
-      let a = ch.map { pos($0)?.y ?? .nan }; let ja = bundle.hasPrefix("com.apple.S") || name == "Google Chrome" ? js(name) : ""
+      let a = ch.map { pos($0)?.y ?? .nan }; 
       for _ in 0..<5 { wheel(pid, wid, p, -20, mode); ms(16) }
       ms(900)
-      let b = ch.map { pos($0)?.y ?? .nan }; let jb = ja.isEmpty ? "" : js(name)
-      print("  [\(mode)] 5×-20:", zip(a, b).map { "\($1 - $0)" }.joined(separator: " "), "js", ja, jb)
+      let b = ch.map { pos($0)?.y ?? .nan }; 
+      print("  [\(mode)] 5×-20:", zip(a, b).map { "\($1 - $0)" }.joined(separator: " "))
     }
     // retard : position lue toutes les ~5 ms pendant 30 crans de 8 px
     var log: [String] = []; let y0 = pos(e)?.y ?? 0, s0 = now(); var sent = 0, last = Double.nan
